@@ -1,0 +1,95 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { env } from './config/env.js';
+import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
+
+import authRoutes from './routes/authRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
+import visitorRoutes from './routes/visitorRoutes.js';
+import reportRoutes from './routes/reportRoutes.js';
+import assessmentRoutes from './routes/assessmentRoutes.js';
+import questionnaireRoutes from './routes/questionnaireRoutes.js';
+import qrRoutes from './routes/qrRoutes.js';
+import checkingRoutes from './routes/checkingRoutes.js';
+import userRoutes from './routes/userRoutes.js';
+import roleRoutes from './routes/roleRoutes.js';
+import permissionRoutes from './routes/permissionRoutes.js';
+import settingsRoutes from './routes/settingsRoutes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(helmet());
+
+  const allowedOrigins = env.corsOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('CORS policy: Origin not allowed.'));
+      },
+      credentials: true
+    })
+  );
+
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  const generalLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false
+  });
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 40,
+    message: {
+      success: false,
+      message: 'Too many login attempts. Please try again later.',
+      code: 'RATE_LIMITED'
+    }
+  });
+
+  if (env.nodeEnv !== 'test') {
+    app.use('/api', generalLimiter);
+    app.use('/api/auth/login', authLimiter);
+  }
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      success: true,
+      status: 'ok',
+      service: 'Apollo Tyres Visitor Assessment API',
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/dashboard', dashboardRoutes);
+  app.use('/api/visitors', visitorRoutes);
+  app.use('/api/reports', reportRoutes);
+  app.use('/api/assessments', assessmentRoutes);
+  app.use('/api/questionnaires', questionnaireRoutes);
+  app.use('/api/qr', qrRoutes);
+  app.use('/api/checking', checkingRoutes);
+  app.use('/api/users', userRoutes);
+  app.use('/api/roles', roleRoutes);
+  app.use('/api/permissions', permissionRoutes);
+  app.use('/api/settings', settingsRoutes);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

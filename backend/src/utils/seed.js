@@ -1,0 +1,124 @@
+import bcrypt from 'bcryptjs';
+import { ALL_PERMISSION_KEYS, PERMISSIONS } from '../config/permissions.js';
+import { env } from '../config/env.js';
+import { Permission } from '../models/Permission.js';
+import { Role } from '../models/Role.js';
+import { User } from '../models/User.js';
+import { ApplicationSettings } from '../models/ApplicationSettings.js';
+import { Questionnaire } from '../models/Questionnaire.js';
+import { connectDB } from '../config/db.js';
+import { importOfficialQuestionnaire } from './importOfficial.js';
+import mongoose from 'mongoose';
+
+export async function ensureSeedData() {
+  // 1. Upsert all canonical permissions
+  for (const perm of PERMISSIONS) {
+    await Permission.findOneAndUpdate(
+      { key: perm.key },
+      { $set: perm },
+      { upsert: true, new: true }
+    );
+  }
+
+  // 2. Ensure Super Admin role has all permissions
+  const superAdminRole = await Role.findOneAndUpdate(
+    { slug: 'super_admin' },
+    {
+      $set: {
+        name: 'Super Admin',
+        slug: 'super_admin',
+        description: 'Full unrestricted access to all Apollo Tyres Visitor Assessment modules.',
+        isSystem: true,
+        permissions: ALL_PERMISSION_KEYS
+      }
+    },
+    { upsert: true, new: true }
+  );
+
+  // 3. Ensure standard User role exists (only creates if missing so admin edits persist)
+  let standardUserRole = await Role.findOne({ slug: 'user' });
+  if (!standardUserRole) {
+    standardUserRole = await Role.create({
+      name: 'User',
+      slug: 'user',
+      description: 'Standard authorized staff user with permissions assigned by Super Admin.',
+      isSystem: true,
+      permissions: ['access_checking']
+    });
+  }
+
+  // 4. Ensure User indexes are sparse for optional userId/email and create initial Super Admin account
+  try {
+    const indexes = await User.collection.indexes();
+    const emailIdx = indexes.find((idx) => idx.name === 'email_1');
+    if (emailIdx && !emailIdx.sparse) {
+      await User.collection.dropIndex('email_1');
+    }
+    await User.syncIndexes();
+  } catch {
+    // Ignore if collection does not exist yet
+  }
+
+  const existingSuperAdmin = await User.findOne({ email: env.seedSuperAdminEmail.toLowerCase() });
+  if (!existingSuperAdmin) {
+    const passwordHash = await bcrypt.hash(env.seedSuperAdminPassword, 12);
+    await User.create({
+      name: env.seedSuperAdminName,
+      email: env.seedSuperAdminEmail.toLowerCase(),
+      passwordHash,
+      role: superAdminRole._id,
+      roleType: 'super_admin',
+      useCustomPermissions: false,
+      permissions: ALL_PERMISSION_KEYS,
+      isActive: true,
+      department: 'Corporate Safety & Security'
+    });
+  }
+
+  // 5. Ensure global ApplicationSettings singleton exists
+  const existingSettings = await ApplicationSettings.findOne({ key: 'global' });
+  if (!existingSettings) {
+    await ApplicationSettings.create({
+      key: 'global'
+    });
+  }
+
+  // 6. Ensure primary Questionnaire draft document exists (auto-import official PDF questionnaire in non-test environments)
+  const existingQuestionnaire = await Questionnaire.findOne({
+    key: 'primary_safety_assessment'
+  });
+  if (!existingQuestionnaire) {
+    await Questionnaire.create({
+      key: 'primary_safety_assessment',
+      title: 'Apollo Tyres Visitor Safety Assessment',
+      description:
+        'Official Apollo Tyres Visitor Questionnaire (FR-89S-91/00/14.02.2023).',
+      status: 'draft',
+      autoEvaluateEnabled: false,
+      passPercentage: null,
+      questions: []
+    });
+  }
+
+  if (env.nodeEnv !== 'test') {
+    await importOfficialQuestionnaire({ force: false });
+  }
+
+  return { superAdminRole, standardUserRole };
+}
+
+// Allow running `npm run seed` directly
+if (process.argv[1] && process.argv[1].endsWith('seed.js')) {
+  (async () => {
+    try {
+      await connectDB(env.mongoUri);
+      await ensureSeedData();
+      console.log('Seed completed successfully.');
+    } catch (err) {
+      console.error('Seed failed:', err);
+      process.exitCode = 1;
+    } finally {
+      await mongoose.disconnect();
+    }
+  })();
+}
