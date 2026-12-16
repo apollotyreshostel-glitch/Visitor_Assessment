@@ -95,7 +95,7 @@ export function LoginPage() {
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter User ID or superadmin@apollotyres.local"
+                  placeholder="Enter User ID or corporate email"
                   className="w-full pl-10 pr-4 py-2.5 rounded-[8px] border-[1.5px] border-[var(--gray-300)] dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-[var(--gray-900)] dark:text-white focus:outline-none focus:border-[var(--purple-600)] focus:ring-[3px] focus:ring-[var(--purple-100)] transition"
                 />
               </div>

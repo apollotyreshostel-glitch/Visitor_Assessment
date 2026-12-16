@@ -1,8 +1,27 @@
 import axios from 'axios';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.DEV ? '/api' : 'http://localhost:5050/api');
+function resolveApiBaseUrl() {
+  const configured = (
+    import.meta.env.VITE_API_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    ''
+  ).trim();
+
+  if (configured) {
+    const cleaned = configured.replace(/\/+$/, '');
+    return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
+  }
+
+  if (import.meta.env.DEV) {
+    return '/api';
+  }
+
+  throw new Error(
+    'VITE_API_URL is not configured. Set VITE_API_URL in your Vercel environment variables.'
+  );
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,

@@ -15,8 +15,9 @@ function isSrvDnsError(err) {
 export async function connectDB(uri, { useInMemoryDb = false } = {}) {
   mongoose.set('strictQuery', true);
 
+  const allowInMemory = Boolean(useInMemoryDb) && process.env.NODE_ENV !== 'production';
   let targetUri = uri;
-  if ((!targetUri || targetUri.includes('<username>')) && useInMemoryDb) {
+  if ((!targetUri || targetUri.includes('<username>')) && allowInMemory) {
     const { MongoMemoryServer } = await import('mongodb-memory-server');
     memoryServer = await MongoMemoryServer.create();
     targetUri = memoryServer.getUri();
@@ -25,8 +26,8 @@ export async function connectDB(uri, { useInMemoryDb = false } = {}) {
     );
   }
 
-  if (!targetUri || targetUri.includes('<username>')) {
-    throw new Error('MONGO_URI is not configured. Please set MONGO_URI in backend/.env');
+  if (!targetUri || targetUri.includes('<username>') || targetUri.includes('<password>')) {
+    throw new Error('MONGO_URI is not configured. Please set a valid MongoDB connection string.');
   }
 
   try {

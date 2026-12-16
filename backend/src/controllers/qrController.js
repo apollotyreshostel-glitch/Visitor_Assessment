@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { recordAuditLog } from '../utils/audit.js';
+import { AppError } from '../utils/validity.js';
 
 export const updateQrSchema = z.object({
   customPublicBaseUrl: z.string().trim().optional().default(''),
@@ -15,8 +16,10 @@ function resolveFixedRegistrationUrl(settings) {
   if (customBase) {
     return `${customBase.replace(/\/+$/, '')}${path}`;
   }
-  const defaultPublic = env.publicVisitorUrl || 'http://localhost:5173/visitor/register';
-  return defaultPublic;
+  if (!env.publicVisitorUrl) {
+    throw new AppError('PUBLIC_VISITOR_URL is not configured.', 500, 'CONFIG_ERROR');
+  }
+  return env.publicVisitorUrl;
 }
 
 export async function getQrInfo(req, res, next) {

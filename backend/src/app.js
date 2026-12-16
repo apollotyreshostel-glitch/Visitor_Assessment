@@ -2,7 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import mongoose from 'mongoose';
 import { env } from './config/env.js';
+import { AppError } from './utils/validity.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 import authRoutes from './routes/authRoutes.js';
@@ -26,23 +28,44 @@ export function createApp() {
 
   const allowedOrigins = env.corsOrigin
     .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+    .filter((o) => {
+      if (!env.isProduction) return true;
+      return o !== '*' && !/localhost|127\.0\.0\.1/i.test(o);
+    });
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error('CORS policy: Origin not allowed.'));
-      },
-      credentials: true
-    })
-  );
+  const corsOptions = {
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new AppError('CORS policy: Origin not allowed.', 403, 'CORS_NOT_ALLOWED'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      status: 'ok',
+      service: 'Apollo Tyres Visitor Assessment API',
+      dbConnected: mongoose.connection.readyState === 1,
+      timestamp: new Date().toISOString()
+    });
+  });
 
   const generalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,

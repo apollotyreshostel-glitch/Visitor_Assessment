@@ -59,12 +59,24 @@ export async function ensureSeedData() {
     // Ignore if collection does not exist yet
   }
 
-  const existingSuperAdmin = await User.findOne({ email: env.seedSuperAdminEmail.toLowerCase() });
+  const normalizedSeedEmail = env.seedSuperAdminEmail
+    ? env.seedSuperAdminEmail.trim().toLowerCase()
+    : '';
+  const superAdminQuery = normalizedSeedEmail
+    ? { $or: [{ roleType: 'super_admin' }, { email: normalizedSeedEmail }] }
+    : { roleType: 'super_admin' };
+
+  const existingSuperAdmin = await User.findOne(superAdminQuery);
   if (!existingSuperAdmin) {
+    if (!normalizedSeedEmail || !env.seedSuperAdminPassword) {
+      throw new Error(
+        'SEED_SUPER_ADMIN_EMAIL and SEED_SUPER_ADMIN_PASSWORD must be set to create the initial Super Admin account.'
+      );
+    }
     const passwordHash = await bcrypt.hash(env.seedSuperAdminPassword, 12);
     await User.create({
       name: env.seedSuperAdminName,
-      email: env.seedSuperAdminEmail.toLowerCase(),
+      email: normalizedSeedEmail,
       passwordHash,
       role: superAdminRole._id,
       roleType: 'super_admin',

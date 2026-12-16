@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+async function runEnvCheck(extraEnv) {
+  const script = `
+    import { validateEnv } from './src/config/env.js';
+    validateEnv();
+    console.log('ENV_VALID_OK');
+  `;
+  return execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      ...extraEnv
+    }
+  });
+}
+
+test('1. Production env validation passes with valid Render production configuration', async () => {
+  const { stdout } = await runEnvCheck({
+    NODE_ENV: 'production',
+    USE_IN_MEMORY_DB: 'false',
+    MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+    JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
+    JWT_EXPIRES_IN: '12h',
+    CORS_ORIGIN: 'https://visitorassessment.vercel.app',
+    PUBLIC_VISITOR_URL: 'https://visitorassessment.vercel.app/visitor/register'
+  });
+  assert.match(stdout, /ENV_VALID_OK/);
+});
+
+test('2. Production env validation rejects missing JWT_SECRET, dev fallback, localhost CORS, and in-memory DB', async () => {
+  await assert.rejects(
+    runEnvCheck({
+      NODE_ENV: 'production',
+      USE_IN_MEMORY_DB: 'true',
+      MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+      JWT_SECRET: 'dev_fallback_secret_change_in_production_32chars',
+      CORS_ORIGIN: 'http://localhost:5175',
+      PUBLIC_VISITOR_URL: 'http://localhost:5175/visitor/register'
+    }),
+    (err) => {
+      assert.match(err.stderr, /USE_IN_MEMORY_DB must be false in production/);
+      assert.match(err.stderr, /JWT_SECRET must be explicitly set/);
+      assert.match(err.stderr, /CORS_ORIGIN cannot contain localhost URLs/);
+      assert.match(err.stderr, /PUBLIC_VISITOR_URL must be a valid non-localhost URL/);
+      return true;
+    }
+  );
+});
+
+test('3. Production app allows Vercel origin on /healthz and OPTIONS preflight, blocks localhost', async () => {
+  const script = `
+    import request from 'supertest';
+    import assert from 'node:assert/strict';
+    const { createApp } = await import('./src/app.js');
+    const app = createApp();
+
+    const healthz = await request(app).get('/healthz');
+    assert.equal(healthz.status, 200);
+    assert.equal(healthz.body.status, 'ok');
+
+    const preflightAllowed = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'https://visitorassessment.vercel.app')
+      .set('Access-Control-Request-Method', 'POST');
+    assert.equal(preflightAllowed.status, 204);
+    assert.equal(
+      preflightAllowed.headers['access-control-allow-origin'],
+      'https://visitorassessment.vercel.app'
+    );
+    assert.equal(preflightAllowed.headers['access-control-allow-credentials'], 'true');
+
+    const blockedLocalhost = await request(app)
+      .get('/api/health')
+      .set('Origin', 'http://localhost:5175');
+    assert.equal(blockedLocalhost.status, 403);
+    console.log('CORS_HEALTHZ_OK');
+  `;
+
+  const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      NODE_ENV: 'production',
+      USE_IN_MEMORY_DB: 'false',
+      MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+      JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
+      JWT_EXPIRES_IN: '12h',
+      CORS_ORIGIN: 'https://visitorassessment.vercel.app',
+      PUBLIC_VISITOR_URL: 'https://visitorassessment.vercel.app/visitor/register'
+    }
+  });
+  assert.match(stdout, /CORS_HEALTHZ_OK/);
+});
