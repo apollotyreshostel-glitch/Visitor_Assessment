@@ -9,6 +9,7 @@ const DEV_JWT_FALLBACK = 'dev_fallback_secret_change_in_production_32chars';
 const EXAMPLE_JWT_PLACEHOLDER = 'replace_with_a_strong_random_secret_at_least_32_chars';
 const DEV_SUPER_ADMIN_EMAIL = 'superadmin@apollotyres.local';
 const DEV_SUPER_ADMIN_PASSWORD = 'ChangeMe@123';
+const DEV_CORS_ORIGINS = 'http://localhost:5175,http://localhost:5173';
 
 function isLocalhostUrl(value) {
   if (!value) return false;
@@ -29,6 +30,18 @@ function isValidHttpUrl(value) {
   }
 }
 
+function resolveConfiguredCorsOrigins() {
+  const combined = [process.env.CORS_ORIGIN, process.env.CLIENT_ORIGIN]
+    .map((v) => (v || '').trim())
+    .filter(Boolean)
+    .join(',');
+  if (combined) return combined;
+  return isProduction ? '' : DEV_CORS_ORIGINS;
+}
+
+const rawFrontendUrl = (process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+const derivedPublicVisitorUrl = rawFrontendUrl ? `${rawFrontendUrl}/visitor/register` : '';
+
 export const env = {
   port: Number(process.env.PORT) || 5050,
   nodeEnv,
@@ -37,9 +50,11 @@ export const env = {
   useInMemoryDb: process.env.USE_IN_MEMORY_DB === 'true' && !isProduction,
   jwtSecret: process.env.JWT_SECRET || (isProduction ? '' : DEV_JWT_FALLBACK),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
-  corsOrigin: process.env.CORS_ORIGIN || (isProduction ? '' : 'http://localhost:5175'),
+  corsOrigin: resolveConfiguredCorsOrigins(),
+  frontendUrl: rawFrontendUrl || (isProduction ? '' : 'http://localhost:5175'),
   publicVisitorUrl:
-    process.env.PUBLIC_VISITOR_URL ||
+    (process.env.PUBLIC_VISITOR_URL || '').trim() ||
+    derivedPublicVisitorUrl ||
     (isProduction ? '' : 'http://localhost:5175/visitor/register'),
   seedSuperAdminEmail:
     process.env.SEED_SUPER_ADMIN_EMAIL || (isProduction ? '' : DEV_SUPER_ADMIN_EMAIL),
@@ -97,7 +112,9 @@ export function validateEnv() {
     .filter(Boolean);
 
   if (origins.length === 0) {
-    errors.push('CORS_ORIGIN must be configured in production (e.g. https://visitorassessment.vercel.app).');
+    errors.push(
+      'CORS_ORIGIN (or CLIENT_ORIGIN) must be configured in production (e.g. https://visitorassessment.vercel.app).'
+    );
   } else {
     for (const origin of origins) {
       if (origin === '*') {
@@ -112,7 +129,7 @@ export function validateEnv() {
 
   if (!env.publicVisitorUrl) {
     errors.push(
-      'PUBLIC_VISITOR_URL must be configured in production (e.g. https://visitorassessment.vercel.app/visitor/register).'
+      'PUBLIC_VISITOR_URL (or FRONTEND_URL) must be configured in production (e.g. https://visitorassessment.vercel.app/visitor/register).'
     );
   } else if (!isValidHttpUrl(env.publicVisitorUrl) || isLocalhostUrl(env.publicVisitorUrl)) {
     errors.push(

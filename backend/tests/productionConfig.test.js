@@ -81,6 +81,11 @@ test('3. Production app allows Vercel origin on /healthz and OPTIONS preflight, 
       .get('/api/health')
       .set('Origin', 'http://localhost:5175');
     assert.equal(blockedLocalhost.status, 403);
+
+    const blockedLocalhost5173 = await request(app)
+      .get('/api/health')
+      .set('Origin', 'http://localhost:5173');
+    assert.equal(blockedLocalhost5173.status, 403);
     console.log('CORS_HEALTHZ_OK');
   `;
 
@@ -123,4 +128,19 @@ test('4. Zod v4 finalRegisterSchema preserves custom mandatory acknowledgement e
   });
   assert.equal(res.success, false);
   assert.equal(res.error.issues[0].message, 'Mandatory acknowledgement must be accepted.');
+});
+
+test('5. Production env validation supports CLIENT_ORIGIN and FRONTEND_URL aliases', async () => {
+  const { stdout } = await runEnvCheck({
+    NODE_ENV: 'production',
+    USE_IN_MEMORY_DB: 'false',
+    MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+    JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
+    JWT_EXPIRES_IN: '12h',
+    CORS_ORIGIN: '',
+    PUBLIC_VISITOR_URL: '',
+    CLIENT_ORIGIN: 'https://visitorassessment.vercel.app',
+    FRONTEND_URL: 'https://visitorassessment.vercel.app'
+  });
+  assert.match(stdout, /ENV_VALID_OK/);
 });
