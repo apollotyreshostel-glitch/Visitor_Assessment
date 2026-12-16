@@ -66,7 +66,7 @@ export const finalRegisterSchema = z.object({
       )
       .default([]),
     acknowledged: z.literal(true, {
-      errorMap: () => ({ message: 'Mandatory acknowledgement must be accepted.' })
+      error: 'Mandatory acknowledgement must be accepted.'
     })
   }),
   signatureText: z

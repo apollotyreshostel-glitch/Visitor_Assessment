@@ -100,3 +100,27 @@ test('3. Production app allows Vercel origin on /healthz and OPTIONS preflight, 
   });
   assert.match(stdout, /CORS_HEALTHZ_OK/);
 });
+
+test('4. Zod v4 finalRegisterSchema preserves custom mandatory acknowledgement error', async () => {
+  const { finalRegisterSchema } = await import('../src/controllers/visitorPublicController.js');
+  const res = finalRegisterSchema.safeParse({
+    visitorDetails: {
+      visitorName: 'Test Visitor',
+      companyName: 'Test Corp',
+      whomToMeet: 'Host Name',
+      buArea: 'Plant Operations',
+      visitDateString: '2026-12-16',
+      visitTimeString: '10:00',
+      mobileNumber: '9876543210'
+    },
+    attemptToken: 'valid-token-123',
+    healthDeclaration: {
+      responses: [],
+      acknowledged: false
+    },
+    signatureText: 'Test Visitor',
+    submissionIdempotencyKey: 'idem-key-123456'
+  });
+  assert.equal(res.success, false);
+  assert.equal(res.error.issues[0].message, 'Mandatory acknowledgement must be accepted.');
+});

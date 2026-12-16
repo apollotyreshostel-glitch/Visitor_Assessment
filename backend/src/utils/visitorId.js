@@ -19,7 +19,7 @@ export async function generateUniqueVisitorId(date = new Date()) {
   const doc = await Counter.findOneAndUpdate(
     { key: counterKey },
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
 
   const padded = String(doc.seq).padStart(4, '0');

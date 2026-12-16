@@ -16,7 +16,7 @@ export async function ensureSeedData() {
     await Permission.findOneAndUpdate(
       { key: perm.key },
       { $set: perm },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
   }
 
@@ -32,7 +32,7 @@ export async function ensureSeedData() {
         permissions: ALL_PERMISSION_KEYS
       }
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   // 3. Ensure standard User role exists (only creates if missing so admin edits persist)
