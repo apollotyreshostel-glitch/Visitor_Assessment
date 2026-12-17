@@ -1,5 +1,9 @@
 import axios from 'axios';
 
+function isLocalhostUrl(url) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url);
+}
+
 function resolveApiBaseUrl() {
   const configured = (
     import.meta.env.VITE_API_URL ||
@@ -8,6 +12,11 @@ function resolveApiBaseUrl() {
   ).trim();
 
   if (configured) {
+    if (import.meta.env.PROD && isLocalhostUrl(configured)) {
+      throw new Error(
+        `Invalid production VITE_API_URL ("${configured}"). Production builds cannot point to localhost.`
+      );
+    }
     const cleaned = configured.replace(/\/+$/, '');
     return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
   }
