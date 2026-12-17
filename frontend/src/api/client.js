@@ -1,17 +1,35 @@
 import axios from 'axios';
 
 function isLocalhostUrl(url) {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url);
+  return /^(https?:\/\/)?([a-z0-9-]+\.)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)(:\d+)?(\/|$)/i.test(
+    url
+  );
+}
+
+function isValidHttpUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function resolveApiBaseUrl() {
   const configured = (import.meta.env.VITE_API_URL || '').trim();
 
   if (configured) {
-    if (import.meta.env.PROD && isLocalhostUrl(configured)) {
-      throw new Error(
-        `Invalid production VITE_API_URL ("${configured}"). Production builds cannot point to localhost.`
-      );
+    if (import.meta.env.PROD) {
+      if (isLocalhostUrl(configured)) {
+        throw new Error(
+          `Invalid production VITE_API_URL ("${configured}"). Production builds cannot point to localhost.`
+        );
+      }
+      if (!isValidHttpUrl(configured)) {
+        throw new Error(
+          `Invalid production VITE_API_URL ("${configured}"). Must be a valid http(s) URL.`
+        );
+      }
     }
     const cleaned = configured.replace(/\/+$/, '');
     return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;

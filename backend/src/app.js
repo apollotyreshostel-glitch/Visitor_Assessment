@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
-import { env } from './config/env.js';
+import { env, isLocalhostUrl } from './config/env.js';
 import { AppError } from './utils/validity.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
@@ -26,14 +26,18 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(helmet());
 
-  const allowedOrigins = env.corsOrigin
-    .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean)
-    .filter((o) => {
-      if (!env.isProduction) return true;
-      return o !== '*' && !/localhost|127\.0\.0\.1/i.test(o);
-    });
+  const allowedOrigins = Array.from(
+    new Set(
+      env.corsOrigin
+        .split(',')
+        .map((o) => o.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+        .filter((o) => {
+          if (!env.isProduction) return true;
+          return o !== '*' && !isLocalhostUrl(o);
+        })
+    )
+  );
 
   const corsOptions = {
     origin: (origin, callback) => {

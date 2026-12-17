@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { env } from '../config/env.js';
+import { env, isLocalhostUrl, isValidHttpUrl } from '../config/env.js';
 import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { recordAuditLog } from '../utils/audit.js';
 import { AppError } from '../utils/validity.js';
@@ -10,11 +10,15 @@ export const updateQrSchema = z.object({
   isActive: z.boolean()
 });
 
-function resolveFixedRegistrationUrl(settings) {
+export function resolveFixedRegistrationUrl(settings) {
   const path = settings?.qrConfig?.registrationPath || '/visitor/register';
   const customBase = settings?.qrConfig?.customPublicBaseUrl?.trim();
   if (customBase) {
-    return `${customBase.replace(/\/+$/, '')}${path}`;
+    const canUseCustomBase =
+      isValidHttpUrl(customBase) && (!env.isProduction || !isLocalhostUrl(customBase));
+    if (canUseCustomBase) {
+      return `${customBase.replace(/\/+$/, '')}${path}`;
+    }
   }
   if (!env.publicVisitorUrl) {
     throw new AppError('PUBLIC_VISITOR_URL is not configured.', 500, 'CONFIG_ERROR');
@@ -69,6 +73,22 @@ export async function getQrInfo(req, res, next) {
 export async function updateQrConfig(req, res, next) {
   try {
     const { customPublicBaseUrl, isActive } = req.validatedBody;
+    if (customPublicBaseUrl) {
+      if (!isValidHttpUrl(customPublicBaseUrl)) {
+        throw new AppError(
+          'Custom public base URL must be a valid http(s) URL.',
+          400,
+          'INVALID_URL'
+        );
+      }
+      if (env.isProduction && isLocalhostUrl(customPublicBaseUrl)) {
+        throw new AppError(
+          'Custom public base URL cannot point to localhost in production.',
+          400,
+          'INVALID_URL'
+        );
+      }
+    }
     let settings = await ApplicationSettings.findOne({ key: 'global' });
     if (!settings) {
       settings = await ApplicationSettings.create({ key: 'global' });

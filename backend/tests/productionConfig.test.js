@@ -137,10 +137,55 @@ test('5. Production env validation supports CLIENT_ORIGIN and FRONTEND_URL alias
     MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
     JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
     JWT_EXPIRES_IN: '12h',
-    CORS_ORIGIN: '',
-    PUBLIC_VISITOR_URL: '',
     CLIENT_ORIGIN: 'https://visitorassessment.vercel.app',
     FRONTEND_URL: 'https://visitorassessment.vercel.app'
   });
   assert.match(stdout, /ENV_VALID_OK/);
+});
+
+test('6. Production env validation rejects localhost FRONTEND_URL even if PUBLIC_VISITOR_URL is set', async () => {
+  await assert.rejects(
+    runEnvCheck({
+      NODE_ENV: 'production',
+      USE_IN_MEMORY_DB: 'false',
+      MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+      JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
+      CORS_ORIGIN: 'https://visitorassessment.vercel.app',
+      FRONTEND_URL: 'http://localhost:5175',
+      PUBLIC_VISITOR_URL: 'https://visitorassessment.vercel.app/visitor/register'
+    }),
+    (err) => {
+      assert.match(err.stderr, /FRONTEND_URL must be a valid non-localhost URL/);
+      return true;
+    }
+  );
+});
+
+test('7. Production QR resolver ignores localhost customPublicBaseUrl stored in DB', async () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    const { resolveFixedRegistrationUrl } = await import('./src/controllers/qrController.js');
+    const url = resolveFixedRegistrationUrl({
+      qrConfig: {
+        registrationPath: '/visitor/register',
+        customPublicBaseUrl: 'http://localhost:5175'
+      }
+    });
+    assert.equal(url, 'https://visitorassessment.vercel.app/visitor/register');
+    console.log('QR_PROD_FALLBACK_OK');
+  `;
+  const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(),
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      NODE_ENV: 'production',
+      USE_IN_MEMORY_DB: 'false',
+      MONGO_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/Visitor_Assessment',
+      JWT_SECRET: 'a_very_strong_production_secret_with_more_than_32_characters_12345',
+      CORS_ORIGIN: 'https://visitorassessment.vercel.app',
+      PUBLIC_VISITOR_URL: 'https://visitorassessment.vercel.app/visitor/register'
+    }
+  });
+  assert.match(stdout, /QR_PROD_FALLBACK_OK/);
 });

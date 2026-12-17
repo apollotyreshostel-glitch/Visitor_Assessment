@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 
-dotenv.config();
+if (process.env.NODE_ENV !== 'production') {
+  dotenv.config();
+}
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
@@ -11,17 +13,21 @@ const DEV_SUPER_ADMIN_EMAIL = 'superadmin@apollotyres.local';
 const DEV_SUPER_ADMIN_PASSWORD = 'ChangeMe@123';
 const DEV_CORS_ORIGINS = 'http://localhost:5175,http://localhost:5173';
 
-function isLocalhostUrl(value) {
+export function isLocalhostUrl(value) {
   if (!value) return false;
   try {
     const parsed = new URL(value);
-    return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase();
+    return (
+      ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(host) ||
+      host.endsWith('.localhost')
+    );
   } catch {
-    return /localhost|127\.0\.0\.1/i.test(value);
+    return /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]/i.test(value);
   }
 }
 
-function isValidHttpUrl(value) {
+export function isValidHttpUrl(value) {
   try {
     const parsed = new URL(value);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -31,11 +37,15 @@ function isValidHttpUrl(value) {
 }
 
 function resolveConfiguredCorsOrigins() {
-  const combined = [process.env.CORS_ORIGIN, process.env.CLIENT_ORIGIN]
-    .map((v) => (v || '').trim())
-    .filter(Boolean)
-    .join(',');
-  if (combined) return combined;
+  const uniqueOrigins = Array.from(
+    new Set(
+      [process.env.CORS_ORIGIN, process.env.CLIENT_ORIGIN]
+        .flatMap((v) => String(v || '').split(','))
+        .map((v) => v.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+    )
+  );
+  if (uniqueOrigins.length > 0) return uniqueOrigins.join(',');
   return isProduction ? '' : DEV_CORS_ORIGINS;
 }
 
@@ -134,6 +144,12 @@ export function validateEnv() {
   } else if (!isValidHttpUrl(env.publicVisitorUrl) || isLocalhostUrl(env.publicVisitorUrl)) {
     errors.push(
       `PUBLIC_VISITOR_URL must be a valid non-localhost URL in production (received "${env.publicVisitorUrl}").`
+    );
+  }
+
+  if (rawFrontendUrl && (!isValidHttpUrl(rawFrontendUrl) || isLocalhostUrl(rawFrontendUrl))) {
+    errors.push(
+      `FRONTEND_URL must be a valid non-localhost URL in production (received "${rawFrontendUrl}").`
     );
   }
 
