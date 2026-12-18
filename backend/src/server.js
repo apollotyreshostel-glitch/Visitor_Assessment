@@ -9,8 +9,10 @@ async function startServer() {
     await connectDB(env.mongoUri, { useInMemoryDb: env.useInMemoryDb });
     await ensureSeedData();
     const app = createApp();
-    app.listen(env.port, () => {
-      console.log(`Apollo Tyres Visitor Assessment API running on port ${env.port} (${env.nodeEnv})`);
+    app.listen(env.port, '0.0.0.0', () => {
+      console.log(
+        `Apollo Tyres Visitor Assessment API running on 0.0.0.0:${env.port} (${env.nodeEnv})`
+      );
     });
   } catch (err) {
     console.error('Failed to start server:', err);

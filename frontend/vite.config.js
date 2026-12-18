@@ -19,7 +19,7 @@ function isValidHttpUrl(url) {
 export default defineConfig(({ command, mode }) => {
   if (command === 'build' && mode === 'production') {
     const fileEnv = loadEnv(mode, process.cwd(), 'VITE_');
-    const apiUrl = (process.env.VITE_API_URL ?? fileEnv.VITE_API_URL ?? '').trim();
+    const apiUrl = (process.env.VITE_API_URL || fileEnv.VITE_API_URL || '').trim();
 
     if (!apiUrl) {
       throw new Error(
