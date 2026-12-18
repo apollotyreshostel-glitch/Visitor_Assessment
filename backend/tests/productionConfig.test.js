@@ -62,6 +62,18 @@ test('3. Production app allows Vercel origin on /healthz and OPTIONS preflight, 
     const { createApp } = await import('./src/app.js');
     const app = createApp();
 
+    const rootRes = await request(app).get('/');
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.body.success, true);
+    assert.equal(rootRes.body.message, 'Apollo Tyres Visitor Assessment API is running');
+    assert.equal(rootRes.body.status, 'healthy');
+    assert.equal(rootRes.body.environment, 'production');
+
+    const healthDisconnected = await request(app).get('/health');
+    assert.equal(healthDisconnected.status, 503);
+    assert.equal(healthDisconnected.body.success, false);
+    assert.equal(healthDisconnected.body.dbConnected, false);
+
     const healthz = await request(app).get('/healthz');
     assert.equal(healthz.status, 200);
     assert.equal(healthz.body.status, 'ok');

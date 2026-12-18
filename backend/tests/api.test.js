@@ -833,3 +833,19 @@ test('12. Create User by User ID & Password (without email) under a role and log
     .set('Authorization', `Bearer ${loginRes.body.data.token}`);
   assert.equal(settingsRes.status, 403);
 });
+
+test('13. Root (/) and /health endpoints return 200 when database is connected', async () => {
+  const rootRes = await request(app).get('/');
+  assert.equal(rootRes.status, 200);
+  assert.equal(rootRes.body.success, true);
+  assert.equal(rootRes.body.message, 'Apollo Tyres Visitor Assessment API is running');
+  assert.equal(rootRes.body.status, 'healthy');
+  assert.equal(rootRes.body.environment, 'test');
+
+  const healthRes = await request(app).get('/health');
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.body.success, true);
+  assert.equal(healthRes.body.status, 'healthy');
+  assert.equal(healthRes.body.dbConnected, true);
+  assert.equal(healthRes.body.database, 'connected');
+});
