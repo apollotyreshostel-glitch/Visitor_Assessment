@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Search,
   Eye,
   ArrowUpDown,
   ChevronLeft,
@@ -23,11 +22,8 @@ export function AssessmentPanelPage() {
   const canViewDetails = hasPermission('view_assessment_details');
 
   const [filters, setFilters] = useState({
-    search: '',
     startDate: '',
-    endDate: '',
-    company: '',
-    status: ''
+    endDate: ''
   });
   const [sortBy, setSortBy] = useState('assessmentDate');
   const [sortOrder, setSortOrder] = useState('desc');
@@ -35,7 +31,6 @@ export function AssessmentPanelPage() {
 
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
-  const [filterOptions, setFilterOptions] = useState({ companies: [], statuses: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -55,7 +50,6 @@ export function AssessmentPanelPage() {
       });
       setItems(res.data.data.items);
       setPagination(res.data.data.pagination);
-      setFilterOptions(res.data.data.filters);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to load assessment records.'));
     } finally {
@@ -119,24 +113,7 @@ export function AssessmentPanelPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-        <div className="relative lg:col-span-2">
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Search</label>
-          <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Visitor ID, name, company, mobile..."
-              value={filters.search}
-              onChange={(e) => {
-                setFilters((f) => ({ ...f, search: e.target.value }));
-                setPage(1);
-              }}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            />
-          </div>
-        </div>
-
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-card grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <div>
           <label className="block text-[11px] font-medium text-slate-500 mb-1">From Date</label>
           <input
@@ -163,52 +140,15 @@ export function AssessmentPanelPage() {
           />
         </div>
 
-        <div>
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Company</label>
-          <select
-            value={filters.company}
-            onChange={(e) => {
-              setFilters((f) => ({ ...f, company: e.target.value }));
-              setPage(1);
-            }}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-          >
-            <option value="">All Companies</option>
-            {filterOptions.companies.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
-            <select
-              value={filters.status}
-              onChange={(e) => {
-                setFilters((f) => ({ ...f, status: e.target.value }));
-                setPage(1);
-              }}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            >
-              <option value="">All Statuses</option>
-              {filterOptions.statuses.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => {
-              setFilters({ search: '', startDate: '', endDate: '', company: '', status: '' });
+              setFilters({ startDate: '', endDate: '' });
               setPage(1);
             }}
             title="Reset filters"
-            className="self-end p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-4 w-4 text-slate-500" />
           </button>
