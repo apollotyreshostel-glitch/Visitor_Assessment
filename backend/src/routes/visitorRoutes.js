@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
   getPublicVisitorInit,
+  checkPublicVisitorMobile,
+  checkMobileSchema,
   submitPublicAssessment,
   submitAssessmentSchema,
   finalizePublicVisitorRegistration,
@@ -11,6 +13,11 @@ import { validateBody } from '../middleware/validate.js';
 const router = Router();
 
 router.get('/public/init', getPublicVisitorInit);
+router.post(
+  '/public/check-mobile',
+  validateBody(checkMobileSchema),
+  checkPublicVisitorMobile
+);
 router.post(
   '/public/assessment/submit',
   validateBody(submitAssessmentSchema),

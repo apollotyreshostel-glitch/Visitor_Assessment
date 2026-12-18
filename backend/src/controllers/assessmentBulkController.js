@@ -211,7 +211,7 @@ async function loadBulkContext() {
   const [settings, questionnaire, existingVisitors] = await Promise.all([
     ApplicationSettings.findOne({ key: 'global' }).lean(),
     Questionnaire.findOne({ key: 'primary_safety_assessment' }).lean(),
-    Visitor.find({}, 'visitorId mobileNumber visitDateString').lean()
+    Visitor.find({}, 'visitorId mobileNumber visitDateString expiryDate').lean()
   ]);
 
   let version = null;
@@ -248,12 +248,14 @@ async function loadBulkContext() {
 
 function analyzeBulkRows(rawRows, ctx) {
   const {
+    settings,
     version,
     defaultTotalQuestions,
     defaultMaxMarks,
     existingVisitors
   } = ctx;
 
+  const nowMs = Date.now();
   const existingVisitorIds = new Set(
     existingVisitors.map((v) => String(v.visitorId || '').trim().toUpperCase()).filter(Boolean)
   );
@@ -262,9 +264,17 @@ function analyzeBulkRows(rawRows, ctx) {
       .map((v) => `${String(v.mobileNumber || '').trim()}::${String(v.visitDateString || '').trim()}`)
       .filter((k) => !k.startsWith('::') && !k.endsWith('::'))
   );
+  const existingActiveMobiles = new Map();
+  for (const v of existingVisitors) {
+    const mob = String(v.mobileNumber || '').trim();
+    if (mob && v.expiryDate && new Date(v.expiryDate).getTime() >= nowMs) {
+      existingActiveMobiles.set(mob, v.visitorId);
+    }
+  }
 
   const seenVisitorIds = new Set();
   const seenMobileDateKeys = new Set();
+  const seenActiveMobiles = new Set();
 
   const nonBlankInput = rawRows
     .map((item, idx) => {
@@ -486,6 +496,12 @@ function analyzeBulkRows(rawRows, ctx) {
       seenVisitorIds.add(rawVisitorId);
     }
 
+    if (mobileValid && existingActiveMobiles.has(mobileNumber)) {
+      duplicateErrors.push(
+        `Duplicate record: Mobile "${mobileNumber}" already has an active pass (${existingActiveMobiles.get(mobileNumber)}).`
+      );
+    }
+
     if (mobileValid && parsedDate.valid) {
       const mobileDateKey = `${mobileNumber}::${parsedDate.dateString}`;
       if (existingMobileDateKeys.has(mobileDateKey)) {
@@ -498,6 +514,24 @@ function analyzeBulkRows(rawRows, ctx) {
         );
       }
       seenMobileDateKeys.add(mobileDateKey);
+
+      if (parsedTime.valid && settings?.validityConfig?.isConfigured) {
+        try {
+          const rowVisitDt = parseKolkataDateTime(parsedDate.dateString, parsedTime.timeString);
+          const rowExpiry = calculateExpiryDate(rowVisitDt, settings.validityConfig);
+          if (rowExpiry.getTime() >= nowMs) {
+            if (seenActiveMobiles.has(mobileNumber)) {
+              duplicateErrors.push(
+                `Duplicate record in Excel file: Mobile "${mobileNumber}" appears multiple times with active validity.`
+              );
+            } else {
+              seenActiveMobiles.add(mobileNumber);
+            }
+          }
+        } catch {
+          // Date/validity errors are already captured above
+        }
+      }
     }
 
     let status = 'VALID';
@@ -802,6 +836,31 @@ export async function executeBulkAssessmentImport(req, res, next) {
 
       const d = row.cleanData;
       try {
+        const liveDup = await Visitor.findOne({
+          $or: [
+            ...(d.visitorId ? [{ visitorId: d.visitorId }] : []),
+            { mobileNumber: d.mobileNumber, visitDateString: d.visitDateString },
+            { mobileNumber: d.mobileNumber, expiryDate: { $gte: new Date() } }
+          ]
+        })
+          .select('visitorId')
+          .lean();
+
+        if (liveDup) {
+          duplicateCount += 1;
+          importErrors.push({
+            rowNumber: row.rowNumber,
+            visitorName: row.visitorName,
+            mobileNumber: row.mobileNumber,
+            field: 'Duplicate Record',
+            originalValue: d.visitorId || d.mobileNumber,
+            error: `Duplicate record already exists (${liveDup.visitorId}).`,
+            result: 'DUPLICATE_SKIPPED',
+            suggestion: 'Remove duplicate record or verify Visitor ID / Mobile + Visit Date.'
+          });
+          continue;
+        }
+
         const visitDateTime = parseKolkataDateTime(d.visitDateString, d.visitTimeString);
         const expiryDate = calculateExpiryDate(visitDateTime, ctx.settings.validityConfig);
 

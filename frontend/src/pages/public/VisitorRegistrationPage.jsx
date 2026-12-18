@@ -65,6 +65,8 @@ export function VisitorRegistrationPage() {
     visitTimeString: '',
     mobileNumber: ''
   });
+  const [checkingMobile, setCheckingMobile] = useState(false);
+  const [alreadyRegisteredInfo, setAlreadyRegisteredInfo] = useState(null);
 
   // Step 2: Safety Assessment (one question at a time)
   const [questionIdx, setQuestionIdx] = useState(0);
@@ -142,14 +144,32 @@ export function VisitorRegistrationPage() {
     return true;
   };
 
-  const handleStep1Next = (e) => {
+  const handleStep1Next = async (e) => {
     e.preventDefault();
     if (!validateStep1()) return;
     if (activeQuestions.length === 0) {
       setError('No published safety assessment questions are currently available.');
       return;
     }
-    setStep(2);
+
+    setCheckingMobile(true);
+    setError('');
+    try {
+      const cleanMobile = normalizeIndianMobileInput(visitorDetails.mobileNumber);
+      const res = await apiClient.post('/visitors/public/check-mobile', {
+        mobileNumber: cleanMobile
+      });
+      if (res.data?.data?.alreadyRegistered) {
+        setAlreadyRegisteredInfo(res.data.data);
+        return;
+      }
+      setAlreadyRegisteredInfo(null);
+      setStep(2);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to verify visitor registration status.'));
+    } finally {
+      setCheckingMobile(false);
+    }
   };
 
   const handleSelectOption = (question, optionId) => {
@@ -193,6 +213,15 @@ export function VisitorRegistrationPage() {
       setAssessmentSummary(res.data.data.summary);
       setStep(3);
     } catch (err) {
+      if (err?.response?.data?.code === 'ALREADY_REGISTERED_ACTIVE') {
+        setAlreadyRegisteredInfo({
+          alreadyRegistered: true,
+          message: err.response.data.message,
+          activeVisitor: err.response.data.details || null
+        });
+        setStep(1);
+        return;
+      }
       setError(getApiErrorMessage(err, 'Failed to submit assessment.'));
     } finally {
       setSubmittingAssessment(false);
@@ -241,6 +270,15 @@ export function VisitorRegistrationPage() {
       const res = await apiClient.post('/visitors/public/register', payload);
       setConfirmation(res.data.data);
     } catch (err) {
+      if (err?.response?.data?.code === 'ALREADY_REGISTERED_ACTIVE') {
+        setAlreadyRegisteredInfo({
+          alreadyRegistered: true,
+          message: err.response.data.message,
+          activeVisitor: err.response.data.details || null
+        });
+        setStep(1);
+        return;
+      }
       setError(getApiErrorMessage(err, 'Failed to complete final registration.'));
     } finally {
       setFinalSubmitting(false);
@@ -390,6 +428,70 @@ export function VisitorRegistrationPage() {
                 </div>
               </div>
             </div>
+          ) : alreadyRegisteredInfo ? (
+            /* ALREADY REGISTERED WITH ACTIVE VALIDITY */
+            <div className="bg-white dark:bg-slate-900 rounded-[18px] border border-[#F6DFB0] shadow-[var(--shadow-md)] overflow-hidden fade-in-view">
+              <div
+                className="text-white p-6 text-center space-y-2"
+                style={{ backgroundColor: 'var(--amber, #B45309)' }}
+              >
+                <ShieldCheck className="h-12 w-12 mx-auto" />
+                <h2 className="font-head text-xl font-extrabold">Already Registered</h2>
+                <p className="text-xs text-white/90">
+                  {alreadyRegisteredInfo.message ||
+                    'This mobile number already has an active visitor pass. A new safety assessment is not required until the current validity expires.'}
+                </p>
+              </div>
+
+              <div className="p-6 space-y-4 text-xs">
+                {alreadyRegisteredInfo.activeVisitor && (
+                  <>
+                    <div className="p-4 rounded-[12px] bg-[var(--purple-50)] dark:bg-purple-950/30 border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[var(--gray-500)] font-semibold block">
+                          Active Visitor ID
+                        </span>
+                        <span className="font-head text-xl font-extrabold text-[var(--purple-700)] dark:text-purple-300">
+                          {alreadyRegisteredInfo.activeVisitor.visitorId}
+                        </span>
+                      </div>
+                      <StatusBadge
+                        status={alreadyRegisteredInfo.activeVisitor.validityStatus || 'Active'}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-[10px] bg-[var(--bg-soft)] border border-[var(--border)] dark:bg-slate-800/60">
+                        <span className="text-[var(--gray-500)] block">Visitor Name</span>
+                        <strong className="text-sm text-[var(--gray-900)] dark:text-white">
+                          {alreadyRegisteredInfo.activeVisitor.visitorName}
+                        </strong>
+                      </div>
+                      <div className="p-3 rounded-[10px] bg-[var(--bg-soft)] border border-[var(--border)] dark:bg-slate-800/60">
+                        <span className="text-[var(--gray-500)] block">Valid Until (Expiry)</span>
+                        <strong className="text-[var(--gray-900)] dark:text-white">
+                          {formatDateTimeIST(alreadyRegisteredInfo.activeVisitor.expiryDate)}
+                        </strong>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAlreadyRegisteredInfo(null);
+                      setError('');
+                    }}
+                    className={ghostBtnClass}
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to Visitor Details
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
             /* 5-STEP WIZARD */
             <>
@@ -508,7 +610,7 @@ export function VisitorRegistrationPage() {
 
                     <div>
                       <label className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5">
-                        5. Date (Asia/Kolkata IST — Read-Only)
+                        5. Date
                       </label>
                       <input
                         type="text"
@@ -520,7 +622,7 @@ export function VisitorRegistrationPage() {
 
                     <div>
                       <label className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5">
-                        6. Time (Asia/Kolkata IST — Read-Only)
+                        6. Time
                       </label>
                       <input
                         type="text"
@@ -538,9 +640,11 @@ export function VisitorRegistrationPage() {
                         type="tel"
                         required
                         value={visitorDetails.mobileNumber}
-                        onChange={(e) =>
-                          setVisitorDetails((v) => ({ ...v, mobileNumber: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          setAlreadyRegisteredInfo(null);
+                          setError('');
+                          setVisitorDetails((v) => ({ ...v, mobileNumber: e.target.value }));
+                        }}
                         placeholder="e.g. 9876543210"
                         className={inputClass}
                       />
@@ -548,9 +652,19 @@ export function VisitorRegistrationPage() {
                   </div>
 
                   <div className="flex justify-end pt-2">
-                    <button type="submit" className={primaryBtnClass}>
-                      Proceed to Safety Assessment
-                      <ArrowRight className="h-4 w-4" />
+                    <button
+                      type="submit"
+                      disabled={checkingMobile}
+                      className={primaryBtnClass}
+                    >
+                      {checkingMobile ? (
+                        <ModernLoader type="button" text="Checking..." />
+                      ) : (
+                        <>
+                          Proceed to Safety Assessment
+                          <ArrowRight className="h-4 w-4" />
+                        </>
+                      )}
                     </button>
                   </div>
                 </form>

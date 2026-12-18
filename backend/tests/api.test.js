@@ -849,3 +849,100 @@ test('13. Root (/) and /health endpoints return 200 when database is connected',
   assert.equal(healthRes.body.dbConnected, true);
   assert.equal(healthRes.body.database, 'connected');
 });
+
+test('14. Active mobile number returns alreadyRegistered and blocks assessment, while expired number can re-register', async () => {
+  // 9876543210 from Test 7 is currently Active
+  const checkActive = await request(app)
+    .post('/api/visitors/public/check-mobile')
+    .send({ mobileNumber: '+91 9876543210' });
+  assert.equal(checkActive.status, 200);
+  assert.equal(checkActive.body.data.alreadyRegistered, true);
+  assert.equal(checkActive.body.data.activeVisitor.visitorId, firstVisitorCode);
+  assert.equal(checkActive.body.data.activeVisitor.validityStatus, 'Active');
+
+  // Direct assessment submission for active mobile must be blocked (409)
+  const blockedSubmit = await request(app)
+    .post('/api/visitors/public/assessment/submit')
+    .send({
+      visitorDetails: {
+        visitorName: 'Ramesh Kumar',
+        companyName: 'ABC Logistics',
+        whomToMeet: 'Plant Manager',
+        buArea: 'Plant Operations',
+        visitDateString: '2026-12-18',
+        visitTimeString: '12:30',
+        mobileNumber: '9876543210'
+      },
+      answers: []
+    });
+  assert.equal(blockedSubmit.status, 409);
+  assert.equal(blockedSubmit.body.code, 'ALREADY_REGISTERED_ACTIVE');
+
+  // Expire the visitor record and verify mobile check allows re-registration
+  const { Visitor } = await import('../src/models/Visitor.js');
+  await Visitor.updateOne(
+    { visitorId: firstVisitorCode },
+    { $set: { expiryDate: new Date(Date.now() - 60 * 60 * 1000) } }
+  );
+
+  const checkExpired = await request(app)
+    .post('/api/visitors/public/check-mobile')
+    .send({ mobileNumber: '9876543210' });
+  assert.equal(checkExpired.status, 200);
+  assert.equal(checkExpired.body.data.alreadyRegistered, false);
+});
+
+test('15. Concurrent registrations for same active mobile number allow only one entry (no duplicates)', async () => {
+  const initRes = await request(app).get('/api/visitors/public/init');
+  assert.equal(initRes.status, 200);
+  const questions = initRes.body.data.questionnaire.questions;
+  const answers = questions.map((q) => ({
+    questionId: q.questionId,
+    selectedOptionIds: [q.options[0].optionId]
+  }));
+  const declResponses = (initRes.body.data.healthDeclarations || []).map((d) => ({
+    declarationId: d.id,
+    answer: 'No'
+  }));
+
+  const details = {
+    visitorName: 'Concurrent Visitor',
+    companyName: 'Test Logistics',
+    whomToMeet: 'Host Officer',
+    buArea: 'Plant Operations',
+    visitDateString: '2026-12-18',
+    visitTimeString: '12:30',
+    mobileNumber: '9888777666'
+  };
+
+  const [sub1, sub2] = await Promise.all([
+    request(app).post('/api/visitors/public/assessment/submit').send({ visitorDetails: details, answers }),
+    request(app).post('/api/visitors/public/assessment/submit').send({ visitorDetails: details, answers })
+  ]);
+  assert.equal(sub1.status, 201);
+  assert.equal(sub2.status, 201);
+
+  const [reg1, reg2] = await Promise.all([
+    request(app).post('/api/visitors/public/register').send({
+      visitorDetails: details,
+      attemptToken: sub1.body.data.attemptToken,
+      healthDeclaration: { responses: declResponses, acknowledged: true },
+      signatureText: 'Concurrent Visitor',
+      submissionIdempotencyKey: 'concurrent-key-1-123456'
+    }),
+    request(app).post('/api/visitors/public/register').send({
+      visitorDetails: details,
+      attemptToken: sub2.body.data.attemptToken,
+      healthDeclaration: { responses: declResponses, acknowledged: true },
+      signatureText: 'Concurrent Visitor',
+      submissionIdempotencyKey: 'concurrent-key-2-123456'
+    })
+  ]);
+
+  const statuses = [reg1.status, reg2.status].sort();
+  assert.deepEqual(statuses, [201, 409]);
+
+  const { Visitor } = await import('../src/models/Visitor.js');
+  const count = await Visitor.countDocuments({ mobileNumber: '9888777666' });
+  assert.equal(count, 1);
+});

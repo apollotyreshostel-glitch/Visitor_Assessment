@@ -26,6 +26,13 @@ export function normalizeIndianMobile(raw) {
   return normalized;
 }
 
+const indianMobileSchema = z
+  .string()
+  .transform((v) => normalizeIndianMobile(v))
+  .refine((v) => /^[6-9]\d{9}$/.test(v), {
+    message: 'Please enter a valid 10-digit Indian mobile number.'
+  });
+
 const visitorDetailsSchema = z.object({
   visitorName: z.string().trim().min(2, 'Visitor Name is required.'),
   companyName: z.string().trim().min(2, 'Company Name is required.'),
@@ -33,13 +40,72 @@ const visitorDetailsSchema = z.object({
   buArea: z.string().trim().min(1, 'BU / Area of Visit is required.'),
   visitDateString: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visit date.'),
   visitTimeString: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid visit time.'),
-  mobileNumber: z
-    .string()
-    .transform((v) => normalizeIndianMobile(v))
-    .refine((v) => /^[6-9]\d{9}$/.test(v), {
-      message: 'Please enter a valid 10-digit Indian mobile number.'
-    })
+  mobileNumber: indianMobileSchema
 });
+
+export const checkMobileSchema = z.object({
+  mobileNumber: indianMobileSchema
+});
+
+async function findActiveVisitorByMobile(mobileNumber) {
+  const now = new Date();
+  return Visitor.findOne({
+    mobileNumber,
+    expiryDate: { $gte: now }
+  })
+    .sort({ expiryDate: -1 })
+    .select(
+      'visitorId visitorName companyName buArea visitDateString visitTimeString expiryDate'
+    )
+    .lean();
+}
+
+const mobileRegistrationLocks = new Map();
+
+async function withMobileLock(mobileNumber, task) {
+  const prev = mobileRegistrationLocks.get(mobileNumber) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => next);
+  mobileRegistrationLocks.set(mobileNumber, chained);
+
+  await prev;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (mobileRegistrationLocks.get(mobileNumber) === chained) {
+      mobileRegistrationLocks.delete(mobileNumber);
+    }
+  }
+}
+
+function formatActiveVisitorSummary(activeVisitor) {
+  return {
+    visitorId: activeVisitor.visitorId,
+    visitorName: activeVisitor.visitorName,
+    companyName: activeVisitor.companyName,
+    buArea: activeVisitor.buArea,
+    visitDateString: activeVisitor.visitDateString,
+    visitTimeString: activeVisitor.visitTimeString,
+    expiryDate: activeVisitor.expiryDate,
+    validityStatus: 'Active'
+  };
+}
+
+async function assertNoActiveRegistration(mobileNumber) {
+  const activeVisitor = await findActiveVisitorByMobile(mobileNumber);
+  if (activeVisitor) {
+    throw new AppError(
+      'This mobile number is already registered with active validity.',
+      409,
+      'ALREADY_REGISTERED_ACTIVE',
+      formatActiveVisitorSummary(activeVisitor)
+    );
+  }
+}
 
 export const submitAssessmentSchema = z.object({
   visitorDetails: visitorDetailsSchema,
@@ -146,6 +212,41 @@ export async function getPublicVisitorInit(_req, res, next) {
   }
 }
 
+export async function checkPublicVisitorMobile(req, res, next) {
+  try {
+    const { mobileNumber } = req.validatedBody;
+    const settings = await ApplicationSettings.findOne({ key: 'global' }).lean();
+    if (settings?.qrConfig && !settings.qrConfig.isActive) {
+      throw new AppError(
+        'Visitor registration QR code is currently inactive.',
+        403,
+        'QR_INACTIVE'
+      );
+    }
+
+    const activeVisitor = await findActiveVisitorByMobile(mobileNumber);
+    if (activeVisitor) {
+      return res.json({
+        success: true,
+        data: {
+          alreadyRegistered: true,
+          message: 'Already Registered — this mobile number currently has an active visitor pass.',
+          activeVisitor: formatActiveVisitorSummary(activeVisitor)
+        }
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        alreadyRegistered: false
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function submitPublicAssessment(req, res, next) {
   try {
     const { visitorDetails, answers } = req.validatedBody;
@@ -161,6 +262,8 @@ export async function submitPublicAssessment(req, res, next) {
         'QR_INACTIVE'
       );
     }
+
+    await assertNoActiveRegistration(visitorDetails.mobileNumber);
 
     if (!questionnaire?.publishedVersionId) {
       throw new AppError(
@@ -335,183 +438,195 @@ export async function finalizePublicVisitorRegistration(req, res, next) {
       submissionIdempotencyKey
     } = req.validatedBody;
 
-    // 1. Idempotency check to prevent duplicate submissions
-    const existingByKey = await Visitor.findOne({ submissionIdempotencyKey })
-      .populate(
-        'assessmentResultId',
-        'totalQuestionsEvaluated maximumMarks obtainedMarks percentage assessmentStatus'
-      )
-      .populate('signatureId', 'signatureText signedAt')
-      .lean();
-    if (existingByKey) {
-      return res.json({
-        success: true,
-        duplicatePrevented: true,
-        data: {
-          visitorId: existingByKey.visitorId,
-          visitorName: existingByKey.visitorName,
-          companyName: existingByKey.companyName,
-          whomToMeet: existingByKey.whomToMeet,
-          buArea: existingByKey.buArea,
-          mobileNumber: existingByKey.mobileNumber,
-          visitDateString: existingByKey.visitDateString,
-          visitTimeString: existingByKey.visitTimeString,
-          registrationTimestamp: existingByKey.registrationTimestamp,
-          expiryDate: existingByKey.expiryDate,
-          signatureText: existingByKey.signatureId?.signatureText || '',
-          assessment: existingByKey.assessmentResultId
-        }
-      });
-    }
+    const responsePayload = await withMobileLock(visitorDetails.mobileNumber, async () => {
+      // 1. Idempotency check to prevent duplicate submissions
+      const existingByKey = await Visitor.findOne({ submissionIdempotencyKey })
+        .populate(
+          'assessmentResultId',
+          'totalQuestionsEvaluated maximumMarks obtainedMarks percentage assessmentStatus'
+        )
+        .populate('signatureId', 'signatureText signedAt')
+        .lean();
+      if (existingByKey) {
+        return {
+          status: 200,
+          body: {
+            success: true,
+            duplicatePrevented: true,
+            data: {
+              visitorId: existingByKey.visitorId,
+              visitorName: existingByKey.visitorName,
+              companyName: existingByKey.companyName,
+              whomToMeet: existingByKey.whomToMeet,
+              buArea: existingByKey.buArea,
+              mobileNumber: existingByKey.mobileNumber,
+              visitDateString: existingByKey.visitDateString,
+              visitTimeString: existingByKey.visitTimeString,
+              registrationTimestamp: existingByKey.registrationTimestamp,
+              expiryDate: existingByKey.expiryDate,
+              signatureText: existingByKey.signatureId?.signatureText || '',
+              assessment: existingByKey.assessmentResultId
+            }
+          }
+        };
+      }
 
-    const settings = await ApplicationSettings.findOne({ key: 'global' }).lean();
-    if (settings?.qrConfig && !settings.qrConfig.isActive) {
-      throw new AppError(
-        'Visitor registration QR code is currently inactive.',
-        403,
-        'QR_INACTIVE'
-      );
-    }
-
-    // 2. Verify AssessmentAttempt & AssessmentResult
-    const attempt = await AssessmentAttempt.findOne({ attemptToken });
-    if (!attempt) {
-      throw new AppError('Assessment attempt not found.', 404, 'ATTEMPT_NOT_FOUND');
-    }
-    if (attempt.isFinalized) {
-      throw new AppError(
-        'This assessment attempt has already been submitted.',
-        409,
-        'ALREADY_SUBMITTED'
-      );
-    }
-
-    const assessmentResult = await AssessmentResult.findOne({ attemptId: attempt._id });
-    if (!assessmentResult) {
-      throw new AppError('Assessment result not found.', 404, 'RESULT_NOT_FOUND');
-    }
-
-    // 4. Validate active health declarations
-    const activeDeclarations = (settings?.content?.healthDeclarations || []).filter(
-      (d) => d.active
-    );
-    const responseMap = new Map(
-      healthDeclaration.responses.map((r) => [r.declarationId, r.answer])
-    );
-
-    const validatedResponses = activeDeclarations.map((decl) => {
-      const answer = responseMap.get(decl.id);
-      if (decl.required && !answer) {
+      const settings = await ApplicationSettings.findOne({ key: 'global' }).lean();
+      if (settings?.qrConfig && !settings.qrConfig.isActive) {
         throw new AppError(
-          `Please answer declaration: "${decl.text}"`,
-          400,
-          'DECLARATION_REQUIRED'
+          'Visitor registration QR code is currently inactive.',
+          403,
+          'QR_INACTIVE'
         );
       }
+
+      await assertNoActiveRegistration(visitorDetails.mobileNumber);
+
+      // 2. Verify AssessmentAttempt & AssessmentResult
+      const attempt = await AssessmentAttempt.findOne({ attemptToken });
+      if (!attempt) {
+        throw new AppError('Assessment attempt not found.', 404, 'ATTEMPT_NOT_FOUND');
+      }
+      if (attempt.isFinalized) {
+        throw new AppError(
+          'This assessment attempt has already been submitted.',
+          409,
+          'ALREADY_SUBMITTED'
+        );
+      }
+
+      const assessmentResult = await AssessmentResult.findOne({ attemptId: attempt._id });
+      if (!assessmentResult) {
+        throw new AppError('Assessment result not found.', 404, 'RESULT_NOT_FOUND');
+      }
+
+      // 4. Validate active health declarations
+      const activeDeclarations = (settings?.content?.healthDeclarations || []).filter(
+        (d) => d.active
+      );
+      const responseMap = new Map(
+        healthDeclaration.responses.map((r) => [r.declarationId, r.answer])
+      );
+
+      const validatedResponses = activeDeclarations.map((decl) => {
+        const answer = responseMap.get(decl.id);
+        if (decl.required && !answer) {
+          throw new AppError(
+            `Please answer declaration: "${decl.text}"`,
+            400,
+            'DECLARATION_REQUIRED'
+          );
+        }
+        return {
+          declarationId: decl.id,
+          statement: decl.text,
+          answer: answer || 'No'
+        };
+      });
+
+      // 5. Compute visitDateTime & expiryDate strictly using configured validity settings
+      const visitDateTime = parseKolkataDateTime(
+        visitorDetails.visitDateString,
+        visitorDetails.visitTimeString
+      );
+      const expiryDate = calculateExpiryDate(visitDateTime, settings?.validityConfig);
+
+      const registrationTimestamp = new Date();
+      const visitorId = await generateUniqueVisitorId(registrationTimestamp);
+
+      // 6. Persist Visitor, HealthDeclaration, VisitorSignature and link AssessmentResult
+      const visitor = new Visitor({
+        visitorId,
+        visitorName: visitorDetails.visitorName,
+        companyName: visitorDetails.companyName,
+        whomToMeet: visitorDetails.whomToMeet,
+        buArea: visitorDetails.buArea,
+        visitDateString: visitorDetails.visitDateString,
+        visitTimeString: visitorDetails.visitTimeString,
+        visitDateTime,
+        registrationTimestamp,
+        expiryDate,
+        validityConfigSnapshot: {
+          durationValue: settings.validityConfig.durationValue,
+          durationUnit: settings.validityConfig.durationUnit,
+          ruleMode: settings.validityConfig.ruleMode
+        },
+        mobileNumber: visitorDetails.mobileNumber,
+        assessmentResultId: assessmentResult._id,
+        submissionIdempotencyKey
+      });
+
+      const healthDoc = await HealthDeclaration.create({
+        visitorIdRef: visitor._id,
+        responses: validatedResponses,
+        acknowledged: true,
+        acknowledgedAt: registrationTimestamp
+      });
+
+      const signatureDoc = await VisitorSignature.create({
+        visitorIdRef: visitor._id,
+        signatureText,
+        signedByName: visitorDetails.visitorName,
+        signedAt: registrationTimestamp
+      });
+
+      visitor.healthDeclarationId = healthDoc._id;
+      visitor.signatureId = signatureDoc._id;
+      await visitor.save();
+
+      attempt.isFinalized = true;
+      await attempt.save();
+
+      assessmentResult.visitorIdRef = visitor._id;
+      assessmentResult.visitorCode = visitor.visitorId;
+      assessmentResult.visitorName = visitor.visitorName;
+      assessmentResult.companyName = visitor.companyName;
+      assessmentResult.mobileNumber = visitor.mobileNumber;
+      await assessmentResult.save();
+
+      await recordAuditLog({
+        req,
+        action: 'VISITOR_REGISTERED',
+        resource: 'visitor',
+        resourceId: visitor.visitorId,
+        details: {
+          companyName: visitor.companyName,
+          buArea: visitor.buArea,
+          expiryDate: visitor.expiryDate
+        }
+      });
+
+      // Public response deliberately excludes private health declaration answers
       return {
-        declarationId: decl.id,
-        statement: decl.text,
-        answer: answer || 'No'
+        status: 201,
+        body: {
+          success: true,
+          data: {
+            visitorId: visitor.visitorId,
+            visitorName: visitor.visitorName,
+            companyName: visitor.companyName,
+            whomToMeet: visitor.whomToMeet,
+            buArea: visitor.buArea,
+            mobileNumber: visitor.mobileNumber,
+            visitDateString: visitor.visitDateString,
+            visitTimeString: visitor.visitTimeString,
+            registrationTimestamp: visitor.registrationTimestamp,
+            expiryDate: visitor.expiryDate,
+            validityStatus: 'Active',
+            signatureText: signatureDoc.signatureText,
+            assessment: {
+              totalQuestionsEvaluated: assessmentResult.totalQuestionsEvaluated,
+              maximumMarks: assessmentResult.maximumMarks,
+              obtainedMarks: assessmentResult.obtainedMarks,
+              percentage: assessmentResult.percentage,
+              assessmentStatus: assessmentResult.assessmentStatus
+            }
+          }
+        }
       };
     });
 
-    // 5. Compute visitDateTime & expiryDate strictly using configured validity settings
-    const visitDateTime = parseKolkataDateTime(
-      visitorDetails.visitDateString,
-      visitorDetails.visitTimeString
-    );
-    const expiryDate = calculateExpiryDate(visitDateTime, settings?.validityConfig);
-
-    const registrationTimestamp = new Date();
-    const visitorId = await generateUniqueVisitorId(registrationTimestamp);
-
-    // 6. Persist Visitor, HealthDeclaration, VisitorSignature and link AssessmentResult
-    const visitor = new Visitor({
-      visitorId,
-      visitorName: visitorDetails.visitorName,
-      companyName: visitorDetails.companyName,
-      whomToMeet: visitorDetails.whomToMeet,
-      buArea: visitorDetails.buArea,
-      visitDateString: visitorDetails.visitDateString,
-      visitTimeString: visitorDetails.visitTimeString,
-      visitDateTime,
-      registrationTimestamp,
-      expiryDate,
-      validityConfigSnapshot: {
-        durationValue: settings.validityConfig.durationValue,
-        durationUnit: settings.validityConfig.durationUnit,
-        ruleMode: settings.validityConfig.ruleMode
-      },
-      mobileNumber: visitorDetails.mobileNumber,
-      assessmentResultId: assessmentResult._id,
-      submissionIdempotencyKey
-    });
-
-    const healthDoc = await HealthDeclaration.create({
-      visitorIdRef: visitor._id,
-      responses: validatedResponses,
-      acknowledged: true,
-      acknowledgedAt: registrationTimestamp
-    });
-
-    const signatureDoc = await VisitorSignature.create({
-      visitorIdRef: visitor._id,
-      signatureText,
-      signedByName: visitorDetails.visitorName,
-      signedAt: registrationTimestamp
-    });
-
-    visitor.healthDeclarationId = healthDoc._id;
-    visitor.signatureId = signatureDoc._id;
-    await visitor.save();
-
-    attempt.isFinalized = true;
-    await attempt.save();
-
-    assessmentResult.visitorIdRef = visitor._id;
-    assessmentResult.visitorCode = visitor.visitorId;
-    assessmentResult.visitorName = visitor.visitorName;
-    assessmentResult.companyName = visitor.companyName;
-    assessmentResult.mobileNumber = visitor.mobileNumber;
-    await assessmentResult.save();
-
-    await recordAuditLog({
-      req,
-      action: 'VISITOR_REGISTERED',
-      resource: 'visitor',
-      resourceId: visitor.visitorId,
-      details: {
-        companyName: visitor.companyName,
-        buArea: visitor.buArea,
-        expiryDate: visitor.expiryDate
-      }
-    });
-
-    // Public response deliberately excludes private health declaration answers
-    res.status(201).json({
-      success: true,
-      data: {
-        visitorId: visitor.visitorId,
-        visitorName: visitor.visitorName,
-        companyName: visitor.companyName,
-        whomToMeet: visitor.whomToMeet,
-        buArea: visitor.buArea,
-        mobileNumber: visitor.mobileNumber,
-        visitDateString: visitor.visitDateString,
-        visitTimeString: visitor.visitTimeString,
-        registrationTimestamp: visitor.registrationTimestamp,
-        expiryDate: visitor.expiryDate,
-        validityStatus: 'Active',
-        signatureText: signatureDoc.signatureText,
-        assessment: {
-          totalQuestionsEvaluated: assessmentResult.totalQuestionsEvaluated,
-          maximumMarks: assessmentResult.maximumMarks,
-          obtainedMarks: assessmentResult.obtainedMarks,
-          percentage: assessmentResult.percentage,
-          assessmentStatus: assessmentResult.assessmentStatus
-        }
-      }
-    });
+    res.status(responsePayload.status).json(responsePayload.body);
   } catch (err) {
     next(err);
   }
