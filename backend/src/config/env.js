@@ -63,7 +63,7 @@ export const env = {
   corsOrigin: resolveConfiguredCorsOrigins(),
   frontendUrl: rawFrontendUrl || (isProduction ? '' : 'http://localhost:5175'),
   publicVisitorUrl:
-    (process.env.PUBLIC_VISITOR_URL || '').trim() ||
+    (process.env.PUBLIC_VISITOR_URL || '').trim().replace(/\/+$/, '') ||
     derivedPublicVisitorUrl ||
     (isProduction ? '' : 'http://localhost:5175/visitor/register'),
   seedSuperAdminEmail:

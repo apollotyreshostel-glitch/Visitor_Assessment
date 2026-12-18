@@ -7,6 +7,15 @@ function isLocalhostUrl(url) {
   );
 }
 
+function isValidHttpUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export default defineConfig(({ command, mode }) => {
   if (command === 'build' && mode === 'production') {
     const fileEnv = loadEnv(mode, process.cwd(), 'VITE_');
@@ -20,6 +29,11 @@ export default defineConfig(({ command, mode }) => {
     if (isLocalhostUrl(apiUrl)) {
       throw new Error(
         `Production build blocked: VITE_API_URL ("${apiUrl}") cannot point to localhost.`
+      );
+    }
+    if (!isValidHttpUrl(apiUrl)) {
+      throw new Error(
+        `Production build blocked: VITE_API_URL ("${apiUrl}") must be a valid http(s) URL.`
       );
     }
   }
