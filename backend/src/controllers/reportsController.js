@@ -4,6 +4,10 @@ import { HealthDeclaration } from '../models/HealthDeclaration.js';
 import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { computeValidityStatus, AppError } from '../utils/validity.js';
 import { recordAuditLog } from '../utils/audit.js';
+import {
+  DEFAULT_DECLARATION_TEXT,
+  buildDetailedAssessmentRecord
+} from '../utils/assessmentReportHelper.js';
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -349,85 +353,20 @@ export async function getDetailedAssessmentReportData(req, res, next) {
 
     const visitorMap = new Map(visitors.map((v) => [String(v._id), v]));
     const declarationText =
-      settings?.content?.declarationAcknowledgementText ||
-      'I hereby declare that I understood and accepted the requirements of Apollo Tyres Ltd and abide by the rules and Regulations.';
+      settings?.content?.declarationAcknowledgementText || DEFAULT_DECLARATION_TEXT;
 
     const records = [];
     for (const r of uniqueResults) {
       const visitor = visitorMap.get(String(r.visitorIdRef));
       if (!visitor) continue;
 
-      const sortedQuestions = [...(r.questionBreakdown || [])].sort(
-        (a, b) => (a.order || 0) - (b.order || 0)
+      records.push(
+        buildDetailedAssessmentRecord({
+          result: r,
+          visitor,
+          declarationText
+        })
       );
-
-      const questions = sortedQuestions.map((q) => {
-        const optionTextById = new Map(
-          (q.options || []).map((opt) => [opt.optionId, opt.text])
-        );
-        const selectedAnswers = (q.selectedOptionIds || [])
-          .map((id) => optionTextById.get(id) || id)
-          .filter(Boolean);
-        const correctAnswers = (q.correctOptionIds || [])
-          .map((id) => optionTextById.get(id) || id)
-          .filter(Boolean);
-
-        return {
-          questionNumber: q.order,
-          questionId: q.questionId,
-          prompt: q.prompt,
-          type: q.type,
-          options: (q.options || []).map((opt) => ({
-            optionId: opt.optionId,
-            text: opt.text
-          })),
-          selectedOptionIds: q.selectedOptionIds || [],
-          selectedAnswers,
-          correctOptionIds: q.correctOptionIds || [],
-          correctAnswers,
-          isCorrect: q.isCorrect,
-          marksPossible: q.marksPossible,
-          marksAwarded: q.marksAwarded
-        };
-      });
-
-      records.push({
-        visitorDbId: visitor._id,
-        visitorId: visitor.visitorId,
-        visitorName: visitor.visitorName,
-        companyName: visitor.companyName,
-        whomToMeet: visitor.whomToMeet,
-        buArea: visitor.buArea,
-        mobileNumber: visitor.mobileNumber,
-        registrationTimestamp: visitor.registrationTimestamp,
-        expiryDate: visitor.expiryDate,
-        assessmentDate: r.assessmentDate,
-        versionNumber: r.versionNumber,
-        totalQuestionsEvaluated: r.totalQuestionsEvaluated,
-        obtainedMarks: r.obtainedMarks,
-        maximumMarks: r.maximumMarks,
-        percentage: r.percentage,
-        correctCount: r.correctCount,
-        incorrectCount: r.incorrectCount,
-        assessmentStatus: r.assessmentStatus,
-        questions,
-        safetyDeclaration: {
-          text: declarationText,
-          responses: (visitor.healthDeclarationId?.responses || []).map((item) => ({
-            declarationId: item.declarationId,
-            statement: item.statement,
-            answer: item.answer
-          })),
-          accepted: Boolean(visitor.healthDeclarationId?.acknowledged),
-          status: visitor.healthDeclarationId?.acknowledged ? 'Accepted' : 'Not Accepted',
-          acceptedAt: visitor.healthDeclarationId?.acknowledgedAt || visitor.registrationTimestamp,
-          signatureText:
-            visitor.signatureId?.signatureText ||
-            visitor.signatureId?.signedByName ||
-            visitor.visitorName,
-          signatureDataUrl: visitor.signatureId?.signatureDataUrl || ''
-        }
-      });
     }
 
     await recordAuditLog({

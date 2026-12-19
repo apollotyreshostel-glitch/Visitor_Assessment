@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { getAssessments, getAssessmentDetail } from '../controllers/assessmentController.js';
+import {
+  getAssessments,
+  getAssessmentDetail,
+  deleteAssessment
+} from '../controllers/assessmentController.js';
 import {
   downloadBulkAssessmentTemplate,
   previewBulkAssessments,
@@ -27,5 +31,7 @@ router.get(
   requirePermission('view_assessment_details'),
   getAssessmentDetail
 );
+
+router.delete('/:id', authenticate, requireSuperAdmin, deleteAssessment);
 
 export default router;

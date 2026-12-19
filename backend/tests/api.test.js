@@ -993,3 +993,37 @@ test('16. Detailed assessment PDF report API filters by assessmentDate, validate
   assert.ok(concurrentRec.safetyDeclaration.text.length >= 10);
   assert.ok(concurrentRec.safetyDeclaration.signatureText);
 });
+
+test('17. Assessment detail includes detailedReportRecord and DELETE /api/assessments/:id removes record cleanly', async () => {
+  const listRes = await request(app)
+    .get('/api/assessments?search=Concurrent')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(listRes.status, 200);
+  const target = listRes.body.data.items.find((i) => i.mobileNumber === '9888777666');
+  assert.ok(target);
+
+  const detailRes = await request(app)
+    .get(`/api/assessments/${target.id}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(detailRes.status, 200);
+  assert.ok(detailRes.body.data.detailedReportRecord);
+  assert.equal(detailRes.body.data.detailedReportRecord.visitorId, target.visitorId);
+
+  // Limited user cannot delete
+  const forbiddenDel = await request(app)
+    .delete(`/api/assessments/${target.id}`)
+    .set('Authorization', `Bearer ${limitedUserToken}`);
+  assert.equal(forbiddenDel.status, 403);
+
+  // Super Admin deletes assessment & linked visitor record
+  const delRes = await request(app)
+    .delete(`/api/assessments/${target.id}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.body.success, true);
+
+  const afterDetail = await request(app)
+    .get(`/api/assessments/${target.id}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(afterDetail.status, 404);
+});

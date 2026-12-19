@@ -1,6 +1,15 @@
 import { AssessmentResult } from '../models/AssessmentResult.js';
+import { AssessmentAttempt } from '../models/AssessmentAttempt.js';
+import { Visitor } from '../models/Visitor.js';
+import { HealthDeclaration } from '../models/HealthDeclaration.js';
+import { VisitorSignature } from '../models/VisitorSignature.js';
+import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { AppError } from '../utils/validity.js';
 import { recordAuditLog } from '../utils/audit.js';
+import {
+  DEFAULT_DECLARATION_TEXT,
+  buildDetailedAssessmentRecord
+} from '../utils/assessmentReportHelper.js';
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -148,6 +157,24 @@ export async function getAssessmentDetail(req, res, next) {
       throw new AppError('Assessment result not found.', 404, 'ASSESSMENT_NOT_FOUND');
     }
 
+    const [visitor, settings] = await Promise.all([
+      result.visitorIdRef
+        ? Visitor.findById(result.visitorIdRef)
+            .populate('signatureId', 'signatureText signatureDataUrl signedByName signedAt')
+            .populate('healthDeclarationId', 'acknowledged acknowledgedAt responses')
+            .lean()
+        : null,
+      ApplicationSettings.findOne({ key: 'global' }).lean()
+    ]);
+
+    const declarationText =
+      settings?.content?.declarationAcknowledgementText || DEFAULT_DECLARATION_TEXT;
+    const detailedRecord = buildDetailedAssessmentRecord({
+      result,
+      visitor,
+      declarationText
+    });
+
     res.json({
       success: true,
       data: {
@@ -166,8 +193,63 @@ export async function getAssessmentDetail(req, res, next) {
         incorrectCount: result.incorrectCount,
         assessmentStatus: result.assessmentStatus,
         passPercentageApplied: result.passPercentageApplied,
-        questionBreakdown: result.questionBreakdown
+        questionBreakdown: result.questionBreakdown,
+        logoUrl: settings?.appearance?.logoUrl || '',
+        detailedReportRecord: detailedRecord
       }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAssessment(req, res, next) {
+  try {
+    const result = await AssessmentResult.findById(req.params.id);
+    if (!result) {
+      throw new AppError('Assessment result not found.', 404, 'ASSESSMENT_NOT_FOUND');
+    }
+
+    const visitorIdRef = result.visitorIdRef;
+    const visitorCode = result.visitorCode;
+    const attemptId = result.attemptId;
+
+    if (visitorIdRef) {
+      const visitor = await Visitor.findById(visitorIdRef).lean();
+      if (visitor) {
+        await Promise.all([
+          visitor.healthDeclarationId
+            ? HealthDeclaration.deleteOne({ _id: visitor.healthDeclarationId })
+            : HealthDeclaration.deleteMany({ visitorIdRef: visitor._id }),
+          visitor.signatureId
+            ? VisitorSignature.deleteOne({ _id: visitor.signatureId })
+            : VisitorSignature.deleteMany({ visitorIdRef: visitor._id }),
+          Visitor.deleteOne({ _id: visitor._id })
+        ]);
+      }
+    }
+
+    await Promise.all([
+      attemptId ? AssessmentAttempt.deleteOne({ _id: attemptId }) : Promise.resolve(),
+      AssessmentResult.deleteOne({ _id: result._id })
+    ]);
+
+    await recordAuditLog({
+      req,
+      action: 'ASSESSMENT_DELETED',
+      resource: 'assessments',
+      resourceId: visitorCode || String(result._id),
+      details: {
+        assessmentId: String(result._id),
+        visitorId: visitorCode || '',
+        visitorName: result.visitorName,
+        mobileNumber: result.mobileNumber
+      }
+    });
+
+    res.json({
+      success: true,
+      message: 'Assessment record deleted successfully.'
     });
   } catch (err) {
     next(err);

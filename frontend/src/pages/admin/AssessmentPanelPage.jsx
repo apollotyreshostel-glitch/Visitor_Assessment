@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Eye,
+  Download,
+  Printer,
+  Trash2,
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
@@ -10,16 +13,26 @@ import {
 } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useSettings } from '../../context/SettingsContext';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ErrorBanner } from '../../components/common/ErrorBanner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { formatDateTimeIST, formatQuestionType } from '../../utils/formatters';
+import {
+  generateDetailedVisitorAssessmentsPdf,
+  triggerPdfBlobDownload,
+  printPdfBlob
+} from '../../utils/exportUtils';
 
 export function AssessmentPanelPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  const { settings } = useSettings();
   const canViewDetails = hasPermission('view_assessment_details');
+  const isSuperAdmin = user?.roleType === 'super_admin';
+  const showActionsColumn = canViewDetails || isSuperAdmin;
 
   const [filters, setFilters] = useState({
     startDate: '',
@@ -39,6 +52,12 @@ export function AssessmentPanelPage() {
     loading: false,
     data: null,
     error: ''
+  });
+  const [actionBusyId, setActionBusyId] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState({
+    open: false,
+    record: null,
+    loading: false
   });
 
   const fetchAssessments = useCallback(async () => {
@@ -83,6 +102,71 @@ export function AssessmentPanelPage() {
         data: null,
         error: getApiErrorMessage(err)
       });
+    }
+  };
+
+  const handleRowPdfAction = async (row, mode) => {
+    setActionBusyId(`${mode}_${row.id}`);
+    setError('');
+    try {
+      const res = await apiClient.get(`/assessments/${row.id}`);
+      const detail = res.data.data;
+      const reportRecord = detail.detailedReportRecord || {
+        visitorId: detail.visitorId,
+        visitorName: detail.visitorName,
+        companyName: detail.companyName,
+        whomToMeet: '—',
+        buArea: '—',
+        mobileNumber: detail.mobileNumber,
+        registrationTimestamp: detail.assessmentDate,
+        assessmentDate: detail.assessmentDate,
+        obtainedMarks: detail.obtainedMarks,
+        maximumMarks: detail.maximumMarks,
+        percentage: detail.percentage,
+        assessmentStatus: detail.assessmentStatus,
+        questions: [],
+        safetyDeclaration: {
+          text: settings?.content?.declarationAcknowledgementText || '',
+          responses: [],
+          accepted: true,
+          status: 'Accepted',
+          acceptedAt: detail.assessmentDate,
+          signatureText: detail.visitorName
+        }
+      };
+
+      const { blob, filename } = await generateDetailedVisitorAssessmentsPdf({
+        records: [reportRecord],
+        logoUrl: detail.logoUrl || settings?.appearance?.logoUrl || '',
+        filename: `apollo-assessment-${reportRecord.visitorId || row.id}.pdf`
+      });
+
+      if (mode === 'download') {
+        triggerPdfBlobDownload(blob, filename);
+      } else {
+        printPdfBlob(blob);
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err, `Failed to ${mode} assessment report.`));
+    } finally {
+      setActionBusyId('');
+    }
+  };
+
+  const handleDeleteAssessment = async () => {
+    if (!deleteConfirm.record) return;
+    setDeleteConfirm((prev) => ({ ...prev, loading: true }));
+    setError('');
+    try {
+      await apiClient.delete(`/assessments/${deleteConfirm.record.id}`);
+      setDeleteConfirm({ open: false, record: null, loading: false });
+      if (detailModal.data?.id === deleteConfirm.record.id) {
+        setDetailModal({ open: false, loading: false, data: null, error: '' });
+      }
+      await fetchAssessments();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to delete assessment record.'));
+      setDeleteConfirm((prev) => ({ ...prev, loading: false }));
     }
   };
 
@@ -186,8 +270,8 @@ export function AssessmentPanelPage() {
                         </button>
                       </th>
                     ))}
-                    {canViewDetails && (
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Details</th>
+                    {showActionsColumn && (
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     )}
                   </tr>
                 </thead>
@@ -227,16 +311,55 @@ export function AssessmentPanelPage() {
                       <td className="px-4 py-3 whitespace-nowrap">
                         <StatusBadge status={a.assessmentStatus} />
                       </td>
-                      {canViewDetails && (
+                      {showActionsColumn && (
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openDetails(a.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold text-[var(--purple-700)] dark:text-purple-300 bg-[var(--purple-50)] dark:bg-purple-950/40 hover:bg-[var(--purple-100)] transition"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Review
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {canViewDetails && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openDetails(a.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold text-[var(--purple-700)] dark:text-purple-300 bg-[var(--purple-50)] dark:bg-purple-950/40 hover:bg-[var(--purple-100)] transition"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Review
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusyId === `download_${a.id}`}
+                                  onClick={() => handleRowPdfAction(a, 'download')}
+                                  title="Download Assessment PDF"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 disabled:opacity-50 transition"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  {actionBusyId === `download_${a.id}` ? '...' : 'Download'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusyId === `print_${a.id}`}
+                                  onClick={() => handleRowPdfAction(a, 'print')}
+                                  title="Print Assessment Report"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 transition"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  {actionBusyId === `print_${a.id}` ? '...' : 'Print'}
+                                </button>
+                              </>
+                            )}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteConfirm({ open: true, record: a, loading: false })
+                                }
+                                title="Delete Assessment Record"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-xs font-semibold text-[var(--red)] bg-red-50 dark:bg-red-950/40 hover:bg-red-100 transition"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -408,6 +531,16 @@ export function AssessmentPanelPage() {
           </div>
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        open={deleteConfirm.open}
+        onClose={() => setDeleteConfirm({ open: false, record: null, loading: false })}
+        onConfirm={handleDeleteAssessment}
+        title="Delete Assessment Record"
+        message={`Are you sure you want to delete the assessment and visitor registration record for "${deleteConfirm.record?.visitorName || ''}" (${deleteConfirm.record?.visitorId || ''})? This action cannot be undone.`}
+        confirmLabel="Delete Record"
+        loading={deleteConfirm.loading}
+      />
     </div>
   );
 }

@@ -255,25 +255,75 @@ async function loadLogoAsDataUrl(primaryUrl) {
 }
 
 const PDF_DENSITY_PRESETS = [
-  { detailFont: 7.4, qaFont: 6.7, declFont: 6.9, cellPad: 2.3, gap: 6, headerH: 48, sectionTitleGap: 10 },
-  { detailFont: 6.9, qaFont: 6.2, declFont: 6.4, cellPad: 1.8, gap: 5, headerH: 46, sectionTitleGap: 9 },
-  { detailFont: 6.3, qaFont: 5.7, declFont: 5.9, cellPad: 1.4, gap: 4, headerH: 44, sectionTitleGap: 8 },
-  { detailFont: 5.8, qaFont: 5.2, declFont: 5.5, cellPad: 1.0, gap: 3, headerH: 42, sectionTitleGap: 7.5 },
-  { detailFont: 5.2, qaFont: 4.7, declFont: 5.0, cellPad: 0.8, gap: 2.2, headerH: 40, sectionTitleGap: 7 }
+  {
+    detailFont: 8.6,
+    qaFont: 7.8,
+    declFont: 8.2,
+    padX: 4.5,
+    detailPadY: 4.2,
+    qaPadY: 3.8,
+    declPadY: 3.6,
+    gap: 12,
+    headerH: 52,
+    sectionTitleGap: 12,
+    declBoxExtraY: 0
+  },
+  {
+    detailFont: 8.0,
+    qaFont: 7.3,
+    declFont: 7.7,
+    padX: 4.0,
+    detailPadY: 3.4,
+    qaPadY: 3.0,
+    declPadY: 2.9,
+    gap: 10,
+    headerH: 50,
+    sectionTitleGap: 11,
+    declBoxExtraY: 0
+  },
+  {
+    detailFont: 7.5,
+    qaFont: 6.8,
+    declFont: 7.2,
+    padX: 3.5,
+    detailPadY: 2.8,
+    qaPadY: 2.3,
+    declPadY: 2.3,
+    gap: 8,
+    headerH: 48,
+    sectionTitleGap: 10,
+    declBoxExtraY: 0
+  },
+  {
+    detailFont: 7.0,
+    qaFont: 6.4,
+    declFont: 6.7,
+    padX: 3.0,
+    detailPadY: 2.2,
+    qaPadY: 1.8,
+    declPadY: 1.8,
+    gap: 6.5,
+    headerH: 46,
+    sectionTitleGap: 9.5,
+    declBoxExtraY: 0
+  },
+  {
+    detailFont: 6.5,
+    qaFont: 6.0,
+    declFont: 6.2,
+    padX: 2.6,
+    detailPadY: 1.7,
+    qaPadY: 1.3,
+    declPadY: 1.3,
+    gap: 5,
+    headerH: 44,
+    sectionTitleGap: 9,
+    declBoxExtraY: 0
+  }
 ];
 
-function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl, preset) {
-  const pageWidth = doc.internal.pageSize.getWidth(); // 595.28 pt
-  const pageHeight = doc.internal.pageSize.getHeight(); // 841.89 pt
-  const marginX = 26;
-  const contentW = pageWidth - marginX * 2; // 543.28 pt
-  const footerTopY = pageHeight - 50; // 791.89 pt (reserved for Section E)
-  const maxBodyBottomY = footerTopY - 8; // 783.89 pt
-
-  const startPages = doc.getNumberOfPages();
-
-  // A. HEADER BAND (Apollo Tyres purple palette)
-  const headerH = preset.headerH;
+function drawVisitorReportHeader(doc, record, logoDataUrl, headerH, marginX) {
+  const pageWidth = doc.internal.pageSize.getWidth();
   doc.setFillColor(59, 15, 99); // #3B0F63
   doc.rect(0, 0, pageWidth, headerH, 'F');
   doc.setFillColor(124, 58, 237); // #7C3AED accent strip
@@ -289,53 +339,119 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
   const titleX = logoDataUrl ? marginX + logoSize + 10 : marginX;
   doc.setTextColor(221, 214, 254);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.text('Apollo Tyres Visitor Registration & Safety Assessment', titleX, 18);
+  doc.setFontSize(7.8);
+  doc.text('Apollo Tyres Visitor Registration & Safety Assessment', titleX, 19);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('VISITOR SAFETY ASSESSMENT REPORT', titleX, 33);
+  doc.setFontSize(12.5);
+  doc.text('VISITOR SAFETY ASSESSMENT REPORT', titleX, 35);
 
-  // Result pill on top-right
   const statusText = String(record.assessmentStatus || 'Completed').toUpperCase();
   const isPass = record.assessmentStatus === 'Passed' || record.assessmentStatus === 'Completed';
   const isFail = record.assessmentStatus === 'Failed';
-  doc.setFillColor(isPass ? 29 : isFail ? 200 : 180, isPass ? 138 : isFail ? 46 : 110, isPass ? 94 : isFail ? 64 : 15);
-  doc.roundedRect(pageWidth - marginX - 110, 12, 110, 22, 4, 4, 'F');
+  doc.setFillColor(
+    isPass ? 29 : isFail ? 200 : 180,
+    isPass ? 138 : isFail ? 46 : 110,
+    isPass ? 94 : isFail ? 64 : 15
+  );
+  doc.roundedRect(pageWidth - marginX - 112, (headerH - 24) / 2, 112, 22, 4, 4, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(8);
-  doc.text(statusText, pageWidth - marginX - 55, 26, { align: 'center' });
+  doc.setFontSize(8.2);
+  doc.text(statusText, pageWidth - marginX - 56, (headerH - 24) / 2 + 14.5, {
+    align: 'center'
+  });
+}
+
+function drawVisitorReportFooter(doc, record, pageNumber, totalPages, marginX) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const footerTopY = pageHeight - 46; // 795.89 pt
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.6);
+  doc.line(marginX, footerTopY, pageWidth - marginX, footerTopY);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Visitor ID: ${record.visitorId}   |   Assessed: ${formatDateTimeIST(record.assessmentDate)}`,
+    marginX,
+    footerTopY + 12
+  );
+  doc.text(`Page ${pageNumber} of ${totalPages}`, pageWidth - marginX, footerTopY + 12, {
+    align: 'right'
+  });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    'Physical Verification / Filing Sign: ____________________________    Checked By: _______________________    Date: ____________',
+    marginX,
+    footerTopY + 28
+  );
+}
+
+function drawVisitorAssessmentSection(
+  doc,
+  record,
+  logoDataUrl,
+  preset,
+  { allowPageBreak = false, onPageCreated = null } = {}
+) {
+  const pageWidth = doc.internal.pageSize.getWidth(); // 595.28 pt
+  const pageHeight = doc.internal.pageSize.getHeight(); // 841.89 pt
+  const marginX = 22;
+  const contentW = pageWidth - marginX * 2; // 551.28 pt
+  const footerTopY = pageHeight - 46; // 795.89 pt
+  const maxBodyBottomY = footerTopY - 8; // 787.89 pt
+  const headerH = preset.headerH;
+
+  const startPage = doc.getNumberOfPages();
+  let lastPaintedPage = startPage;
+  drawVisitorReportHeader(doc, record, logoDataUrl, headerH, marginX);
+  if (onPageCreated) onPageCreated(startPage, record);
+
+  const ensureHeaderOnContinuation = () => {
+    const currentPage = doc.getNumberOfPages();
+    if (currentPage > lastPaintedPage) {
+      lastPaintedPage = currentPage;
+      drawVisitorReportHeader(doc, record, logoDataUrl, headerH, marginX);
+      if (onPageCreated) onPageCreated(currentPage, record);
+    }
+  };
 
   let cursorY = headerH + preset.gap;
 
   // B. VISITOR DETAILS SECTION
   doc.setTextColor(59, 15, 99);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.5);
   doc.text('1. VISITOR REGISTRATION & ASSESSMENT DETAILS', marginX, cursorY + 7);
-  cursorY += 11;
+  cursorY += preset.sectionTitleGap;
 
   const scoreText = `${record.obtainedMarks ?? 0} / ${record.maximumMarks ?? 0} (${record.percentage ?? 0}%)`;
   autoTable(doc, {
     startY: cursorY,
-    margin: { left: marginX, right: marginX, bottom: 56 },
+    margin: { left: marginX, right: marginX, top: headerH + 10, bottom: 54 },
     theme: 'grid',
-    pageBreak: 'avoid',
+    pageBreak: allowPageBreak ? 'auto' : 'avoid',
     rowPageBreak: 'avoid',
     styles: {
       fontSize: preset.detailFont,
-      cellPadding: preset.cellPad,
+      cellPadding: { top: preset.detailPadY, bottom: preset.detailPadY, left: preset.padX, right: preset.padX },
       lineColor: [224, 217, 239],
       lineWidth: 0.5,
       textColor: [30, 41, 59],
       overflow: 'linebreak'
     },
     columnStyles: {
-      0: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 94 },
-      1: { cellWidth: 177.6 },
-      2: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 102 },
-      3: { cellWidth: 169.6 }
+      0: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 96 },
+      1: { cellWidth: 180.64 },
+      2: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 104 },
+      3: { cellWidth: 170.64 }
     },
     body: [
       ['Visitor ID', record.visitorId || '—', 'Visitor Name', record.visitorName || '—'],
@@ -348,17 +464,24 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
         formatDateTimeIST(record.assessmentDate)
       ],
       ['Assessment Score', scoreText, 'Assessment Result', record.assessmentStatus || 'Completed']
-    ]
+    ],
+    didDrawPage: ensureHeaderOnContinuation
   });
 
   cursorY = doc.lastAutoTable.finalY + preset.gap;
 
   // C. ASSESSMENT QUESTIONS & ANSWERS SECTION
+  if (allowPageBreak && cursorY + 42 > maxBodyBottomY) {
+    doc.addPage('a4', 'portrait');
+    ensureHeaderOnContinuation();
+    cursorY = headerH + preset.gap;
+  }
+
   doc.setTextColor(59, 15, 99);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.5);
   doc.text('2. ASSESSMENT QUESTIONS & SUBMITTED ANSWERS', marginX, cursorY + 7);
-  cursorY += 11;
+  cursorY += preset.sectionTitleGap;
 
   const qaRows =
     record.questions && record.questions.length > 0
@@ -396,10 +519,11 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
 
   autoTable(doc, {
     startY: cursorY,
-    margin: { left: marginX, right: marginX, bottom: 56 },
+    margin: { left: marginX, right: marginX, top: headerH + 10, bottom: 54 },
     theme: 'grid',
-    pageBreak: 'avoid',
+    pageBreak: allowPageBreak ? 'auto' : 'avoid',
     rowPageBreak: 'avoid',
+    showHead: 'everyPage',
     head: [['#', 'Question & Available Options', 'Visitor Answer', 'Correct Answer', 'Status']],
     body: qaRows,
     headStyles: {
@@ -407,11 +531,11 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: preset.qaFont,
-      cellPadding: preset.cellPad
+      cellPadding: { top: preset.qaPadY, bottom: preset.qaPadY, left: preset.padX, right: preset.padX }
     },
     styles: {
       fontSize: preset.qaFont,
-      cellPadding: preset.cellPad,
+      cellPadding: { top: preset.qaPadY, bottom: preset.qaPadY, left: preset.padX, right: preset.padX },
       lineColor: [224, 217, 239],
       lineWidth: 0.45,
       textColor: [30, 41, 59],
@@ -422,11 +546,11 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
       fillColor: [251, 250, 253]
     },
     columnStyles: {
-      0: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
-      1: { cellWidth: 259.28 },
-      2: { cellWidth: 105 },
-      3: { cellWidth: 105 },
-      4: { halign: 'center', fontStyle: 'bold', cellWidth: 54 }
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
+      1: { cellWidth: 261.28 },
+      2: { cellWidth: 106 },
+      3: { cellWidth: 106 },
+      4: { halign: 'center', fontStyle: 'bold', cellWidth: 56 }
     },
     didParseCell: (hookData) => {
       if (hookData.section === 'body' && hookData.column.index === 4) {
@@ -439,7 +563,8 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
           hookData.cell.styles.fillColor = [254, 242, 242];
         }
       }
-    }
+    },
+    didDrawPage: ensureHeaderOnContinuation
   });
 
   cursorY = doc.lastAutoTable.finalY + preset.gap;
@@ -449,19 +574,26 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
   const declResponses = Array.isArray(decl.responses) ? decl.responses : [];
   const declFullText = String(decl.text || '');
 
+  if (allowPageBreak && cursorY + 48 > maxBodyBottomY) {
+    doc.addPage('a4', 'portrait');
+    ensureHeaderOnContinuation();
+    cursorY = headerH + preset.gap;
+  }
+
   doc.setTextColor(59, 15, 99);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0);
+  doc.setFontSize(8.3);
   doc.text('3. HEALTH & SAFETY DECLARATION RESPONSES & ACKNOWLEDGEMENT', marginX, cursorY + 7);
-  cursorY += preset.sectionTitleGap || 10;
+  cursorY += preset.sectionTitleGap;
 
   if (declResponses.length > 0) {
     autoTable(doc, {
       startY: cursorY,
-      margin: { left: marginX, right: marginX, bottom: 56 },
+      margin: { left: marginX, right: marginX, top: headerH + 10, bottom: 54 },
       theme: 'grid',
-      pageBreak: 'avoid',
+      pageBreak: allowPageBreak ? 'auto' : 'avoid',
       rowPageBreak: 'avoid',
+      showHead: 'everyPage',
       head: [['#', 'Safety Declaration Statement', 'Selected Answer']],
       body: declResponses.map((item, dIdx) => [
         String(dIdx + 1),
@@ -473,11 +605,11 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
         textColor: [255, 255, 255],
         fontStyle: 'bold',
         fontSize: preset.declFont,
-        cellPadding: preset.cellPad
+        cellPadding: { top: preset.declPadY, bottom: preset.declPadY, left: preset.padX, right: preset.padX }
       },
       styles: {
         fontSize: preset.declFont,
-        cellPadding: preset.cellPad,
+        cellPadding: { top: preset.declPadY, bottom: preset.declPadY, left: preset.padX, right: preset.padX },
         lineColor: [224, 217, 239],
         lineWidth: 0.45,
         textColor: [30, 41, 59],
@@ -488,9 +620,9 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
         fillColor: [251, 250, 253]
       },
       columnStyles: {
-        0: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
-        1: { cellWidth: 451.28 },
-        2: { halign: 'center', fontStyle: 'bold', cellWidth: 72 }
+        0: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
+        1: { cellWidth: 455.28 },
+        2: { halign: 'center', fontStyle: 'bold', cellWidth: 74 }
       },
       didParseCell: (hookData) => {
         if (hookData.section === 'body' && hookData.column.index === 2) {
@@ -503,105 +635,136 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
             hookData.cell.styles.fillColor = [246, 244, 254];
           }
         }
-      }
+      },
+      didDrawPage: ensureHeaderOnContinuation
     });
     cursorY = doc.lastAutoTable.finalY + preset.gap;
   }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(preset.declFont);
-  const declTextLines = doc.splitTextToSize(declFullText, contentW - 16);
-  const lineH = preset.declFont * 1.25;
-  const declBoxH = 14 + declTextLines.length * lineH + 26;
+  const declTextLines = doc.splitTextToSize(declFullText, contentW - 18);
+  const lineH = preset.declFont * 1.28;
+  const extraDeclBoxY = preset.declBoxExtraY || 0;
+  const declBoxH = 16 + declTextLines.length * lineH + 28 + extraDeclBoxY;
+
+  if (allowPageBreak && cursorY + declBoxH > maxBodyBottomY) {
+    doc.addPage('a4', 'portrait');
+    ensureHeaderOnContinuation();
+    cursorY = headerH + preset.gap;
+  }
 
   doc.setFillColor(246, 244, 254);
   doc.setDrawColor(205, 194, 232);
   doc.roundedRect(marginX, cursorY, contentW, declBoxH, 4, 4, 'FD');
 
+  const topTextPad = 12 + extraDeclBoxY * 0.35;
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(preset.declFont);
-  doc.text(declTextLines, marginX + 8, cursorY + 11);
+  doc.text(declTextLines, marginX + 9, cursorY + topTextPad);
 
-  const metaY1 = cursorY + 12 + declTextLines.length * lineH + 4;
-  const metaY2 = metaY1 + preset.declFont * 1.35;
+  const metaY1 = cursorY + topTextPad + declTextLines.length * lineH + 5 + extraDeclBoxY * 0.3;
+  const metaY2 = metaY1 + preset.declFont * 1.45;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(preset.declFont);
   doc.setTextColor(decl.accepted ? 29 : 185, decl.accepted ? 138 : 28, decl.accepted ? 94 : 28);
-  doc.text(`Declaration Status: ${decl.status || 'Accepted'}`, marginX + 8, metaY1);
+  doc.text(`Declaration Status: ${decl.status || 'Accepted'}`, marginX + 9, metaY1);
 
   doc.setTextColor(71, 85, 105);
   doc.text(
     `Accepted Date & Time: ${formatDateTimeIST(decl.acceptedAt)}`,
-    pageWidth - marginX - 8,
+    pageWidth - marginX - 9,
     metaY1,
     { align: 'right' }
   );
   doc.setTextColor(59, 15, 99);
   doc.text(
     `Recorded Visitor Signature / Name: ${decl.signatureText || record.visitorName || '—'}`,
-    marginX + 8,
+    marginX + 9,
     metaY2
   );
 
   const finalBodyBottomY = cursorY + declBoxH;
-
-  // E. FOOTER (Fixed at bottom of A4 page for physical filing & verification)
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.6);
-  doc.line(marginX, footerTopY, pageWidth - marginX, footerTopY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    `Visitor ID: ${record.visitorId}   |   Assessed: ${formatDateTimeIST(record.assessmentDate)}`,
-    marginX,
-    footerTopY + 12
-  );
-  doc.text(`Page ${pageIdx + 1} of ${totalPages}`, pageWidth - marginX, footerTopY + 12, {
-    align: 'right'
-  });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    'Physical Verification / Filing Sign: ____________________________    Checked By: _______________________    Date: ____________',
-    marginX,
-    footerTopY + 28
-  );
-
-  const addedExtraPages = doc.getNumberOfPages() > startPages;
+  const addedExtraPages = doc.getNumberOfPages() > startPage;
   return {
     fitsOnePage: !addedExtraPages && finalBodyBottomY <= maxBodyBottomY,
-    finalBodyBottomY
+    finalBodyBottomY,
+    maxBodyBottomY
   };
 }
 
-function selectBestDensityPreset(record, pageIdx, totalPages, logoDataUrl) {
-  for (const preset of PDF_DENSITY_PRESETS) {
+function buildBalancedPreset(basePreset, record, logoDataUrl, remainingSlack) {
+  if (remainingSlack <= 10) return basePreset;
+
+  const qaCount = Math.max(1, (record.questions || []).length) + 1;
+  const declCount =
+    Array.isArray(record.safetyDeclaration?.responses) && record.safetyDeclaration.responses.length > 0
+      ? record.safetyDeclaration.responses.length + 1
+      : 0;
+
+  // Keep a small clean breathing margin above the footer line
+  const usableSlack = Math.max(0, remainingSlack - 8);
+  const gapCount = declCount > 0 ? 4 : 3;
+
+  const candidates = [1.0, 0.72, 0.45].map((scale) => {
+    const s = usableSlack * scale;
+    const extraGap = Math.min(8, (s * 0.24) / gapCount);
+    const extraDetailPadY = Math.min(5.5, (s * 0.20) / 10);
+    const extraQaPadY = Math.min(5.0, (s * 0.34) / (qaCount * 2));
+    const extraDeclPadY = declCount > 0 ? Math.min(4.2, (s * 0.14) / (declCount * 2)) : 0;
+    const extraDeclBoxY = Math.min(12, s * 0.10);
+
+    return {
+      ...basePreset,
+      gap: basePreset.gap + extraGap,
+      detailPadY: basePreset.detailPadY + extraDetailPadY,
+      qaPadY: basePreset.qaPadY + extraQaPadY,
+      declPadY: basePreset.declPadY + extraDeclPadY,
+      declBoxExtraY: extraDeclBoxY
+    };
+  });
+
+  for (const candidate of candidates) {
     const scratchDoc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-    const result = drawVisitorAssessmentPage(
-      scratchDoc,
-      record,
-      pageIdx,
-      totalPages,
-      logoDataUrl,
-      preset
-    );
-    if (result.fitsOnePage) {
-      return preset;
+    const check = drawVisitorAssessmentSection(scratchDoc, record, logoDataUrl, candidate, {
+      allowPageBreak: false
+    });
+    if (check.fitsOnePage) {
+      return candidate;
     }
   }
-  return PDF_DENSITY_PRESETS[PDF_DENSITY_PRESETS.length - 1];
+
+  return basePreset;
+}
+
+function selectBestLayoutForVisitor(record, logoDataUrl) {
+  for (const preset of PDF_DENSITY_PRESETS) {
+    const scratchDoc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    const result = drawVisitorAssessmentSection(scratchDoc, record, logoDataUrl, preset, {
+      allowPageBreak: false
+    });
+    if (result.fitsOnePage) {
+      const remainingSlack = result.maxBodyBottomY - result.finalBodyBottomY;
+      return {
+        preset: buildBalancedPreset(preset, record, logoDataUrl, remainingSlack),
+        allowPageBreak: false
+      };
+    }
+  }
+  // Content genuinely exceeds one A4 page at readable font size; paginate cleanly with repeated header
+  return {
+    preset: PDF_DENSITY_PRESETS[2],
+    allowPageBreak: true
+  };
 }
 
 export async function generateDetailedVisitorAssessmentsPdf({
   records = [],
   logoUrl = '',
   fromDate = '',
-  toDate = ''
+  toDate = '',
+  filename: customFilename = ''
 }) {
   if (!records || records.length === 0) {
     throw new Error('No completed visitor assessments available for PDF generation.');
@@ -609,23 +772,37 @@ export async function generateDetailedVisitorAssessmentsPdf({
 
   const resolvedLogo = await loadLogoAsDataUrl(logoUrl);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-  const totalPages = records.length;
+  const pageOwners = new Map();
+  const marginX = 22;
 
   records.forEach((record, idx) => {
     if (idx > 0) {
       doc.addPage('a4', 'portrait');
     }
-    const preset = selectBestDensityPreset(record, idx, totalPages, resolvedLogo);
-    drawVisitorAssessmentPage(doc, record, idx, totalPages, resolvedLogo, preset);
+    const { preset, allowPageBreak } = selectBestLayoutForVisitor(record, resolvedLogo);
+    drawVisitorAssessmentSection(doc, record, resolvedLogo, preset, {
+      allowPageBreak,
+      onPageCreated: (pageNum, ownerRecord) => {
+        pageOwners.set(pageNum, ownerRecord);
+      }
+    });
   });
 
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    const owner = pageOwners.get(p) || records[Math.min(p - 1, records.length - 1)];
+    drawVisitorReportFooter(doc, owner, p, totalPages, marginX);
+  }
+
   const blob = doc.output('blob');
-  const filename = `apollo-visitor-safety-assessments-${fromDate}-to-${toDate}.pdf`;
+  const filename =
+    customFilename || `apollo-visitor-safety-assessments-${fromDate}-to-${toDate}.pdf`;
   return {
     doc,
     blob,
     filename,
-    pageCount: doc.getNumberOfPages()
+    pageCount: totalPages
   };
 }
 
@@ -638,4 +815,31 @@ export function triggerPdfBlobDownload(blob, filename) {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function printPdfBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.src = url;
+  iframe.onload = () => {
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        URL.revokeObjectURL(url);
+      }, 60000);
+    }, 150);
+  };
+  document.body.appendChild(iframe);
 }
