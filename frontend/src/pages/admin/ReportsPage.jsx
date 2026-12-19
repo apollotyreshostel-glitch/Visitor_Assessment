@@ -9,7 +9,10 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
-  Lock
+  Lock,
+  Download,
+  CalendarRange,
+  CheckCircle2
 } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -19,11 +22,17 @@ import { ErrorBanner } from '../../components/common/ErrorBanner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/common/Modal';
-import { formatDateTimeIST } from '../../utils/formatters';
+import { formatDateIST, formatDateTimeIST } from '../../utils/formatters';
 import {
   exportVisitorReportsExcel,
-  exportVisitorReportsPdf
+  exportVisitorReportsPdf,
+  generateDetailedVisitorAssessmentsPdf,
+  triggerPdfBlobDownload
 } from '../../utils/exportUtils';
+
+function getTodayISTDateString() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
 
 export function ReportsPage() {
   const { hasPermission, user } = useAuth();
@@ -54,6 +63,23 @@ export function ReportsPage() {
   const [detailModal, setDetailModal] = useState({ open: false, loading: false, data: null, error: '' });
   const [healthDetails, setHealthDetails] = useState({ loading: false, data: null, error: '' });
 
+  // Detailed Visitor Safety Assessment PDF Report state
+  const [pdfFromDate, setPdfFromDate] = useState(() => getTodayISTDateString());
+  const [pdfToDate, setPdfToDate] = useState(() => getTodayISTDateString());
+  const [pdfPreview, setPdfPreview] = useState({
+    loading: false,
+    totalVisitors: 0,
+    expectedPages: 0,
+    error: ''
+  });
+  const [pdfState, setPdfState] = useState({
+    generating: false,
+    blob: null,
+    filename: '',
+    pageCount: 0,
+    error: ''
+  });
+
   const fetchReports = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -80,6 +106,105 @@ export function ReportsPage() {
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
+
+  const fetchDetailedPdfPreview = useCallback(async (fromDate, toDate) => {
+    setPdfState({ generating: false, blob: null, filename: '', pageCount: 0, error: '' });
+    if (!fromDate || !toDate) {
+      setPdfPreview({
+        loading: false,
+        totalVisitors: 0,
+        expectedPages: 0,
+        error: 'Please select both From Date and To Date.'
+      });
+      return;
+    }
+    if (fromDate > toDate) {
+      setPdfPreview({
+        loading: false,
+        totalVisitors: 0,
+        expectedPages: 0,
+        error: 'From Date cannot be later than To Date.'
+      });
+      return;
+    }
+    setPdfPreview((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const res = await apiClient.get('/reports/assessments/detailed', {
+        params: { fromDate, toDate, previewOnly: 'true' }
+      });
+      setPdfPreview({
+        loading: false,
+        totalVisitors: res.data.data.totalVisitors,
+        expectedPages: res.data.data.expectedPages,
+        error: ''
+      });
+    } catch (err) {
+      setPdfPreview({
+        loading: false,
+        totalVisitors: 0,
+        expectedPages: 0,
+        error: getApiErrorMessage(err, 'Unable to check completed assessments for the selected range.')
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDetailedPdfPreview(pdfFromDate, pdfToDate);
+  }, [fetchDetailedPdfPreview, pdfFromDate, pdfToDate]);
+
+  const handleGenerateDetailedPdf = async () => {
+    if (!pdfFromDate || !pdfToDate) {
+      setPdfState((s) => ({ ...s, error: 'Please select both From Date and To Date.' }));
+      return;
+    }
+    if (pdfFromDate > pdfToDate) {
+      setPdfState((s) => ({ ...s, error: 'From Date cannot be later than To Date.' }));
+      return;
+    }
+    setPdfState({ generating: true, blob: null, filename: '', pageCount: 0, error: '' });
+    try {
+      const res = await apiClient.get('/reports/assessments/detailed', {
+        params: { fromDate: pdfFromDate, toDate: pdfToDate }
+      });
+      const payload = res.data.data;
+      if (!payload.records || payload.records.length === 0) {
+        setPdfState({
+          generating: false,
+          blob: null,
+          filename: '',
+          pageCount: 0,
+          error: 'No completed safety assessments found for the selected date range.'
+        });
+        return;
+      }
+      const result = await generateDetailedVisitorAssessmentsPdf({
+        records: payload.records,
+        logoUrl: payload.logoUrl || settings?.appearance?.logoUrl || '',
+        fromDate: pdfFromDate,
+        toDate: pdfToDate
+      });
+      setPdfState({
+        generating: false,
+        blob: result.blob,
+        filename: result.filename,
+        pageCount: result.pageCount,
+        error: ''
+      });
+    } catch (err) {
+      setPdfState({
+        generating: false,
+        blob: null,
+        filename: '',
+        pageCount: 0,
+        error: getApiErrorMessage(err, 'Failed to generate detailed assessment PDF.')
+      });
+    }
+  };
+
+  const handleDownloadDetailedPdf = () => {
+    if (!pdfState.blob) return;
+    triggerPdfBlobDownload(pdfState.blob, pdfState.filename);
+  };
 
   const handleSort = (column) => {
     if (sortBy === column) {
@@ -454,6 +579,140 @@ export function ReportsPage() {
               </div>
             </div>
           </>
+        )}
+      </div>
+
+      {/* Visitor Safety Assessment – Detailed PDF Report Card */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-card space-y-5 no-print">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <FileText className="h-5 w-5 text-[var(--purple-700)]" />
+              Visitor Safety Assessment – Detailed PDF Report
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Print-ready A4 Portrait report with strictly one complete page per assessed visitor
+              (filtered by actual assessment completion date).
+            </p>
+          </div>
+          {!canExport && (
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              Export permission required to generate PDF
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              From Date
+            </label>
+            <input
+              type="date"
+              value={pdfFromDate}
+              max={pdfToDate || undefined}
+              onChange={(e) => setPdfFromDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              To Date
+            </label>
+            <input
+              type="date"
+              value={pdfToDate}
+              min={pdfFromDate || undefined}
+              onChange={(e) => setPdfToDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              !canExport ||
+              pdfPreview.loading ||
+              pdfState.generating ||
+              Boolean(pdfPreview.error) ||
+              pdfPreview.totalVisitors === 0
+            }
+            onClick={handleGenerateDetailedPdf}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+            style={{
+              backgroundColor: 'var(--color-btn-primary-bg, #7C3AED)',
+              color: 'var(--color-btn-primary-text, #FFFFFF)'
+            }}
+          >
+            <FileText className="h-4 w-4" />
+            {pdfState.generating ? 'Generating PDF…' : 'Generate PDF'}
+          </button>
+
+          <button
+            type="button"
+            disabled={!canExport || !pdfState.blob}
+            onClick={handleDownloadDetailedPdf}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
+            <Download className="h-4 w-4" />
+            Download PDF
+          </button>
+        </div>
+
+        {/* Pre-generation summary */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+            <span className="text-slate-500 flex items-center gap-1.5 mb-1">
+              <CalendarRange className="h-3.5 w-3.5 text-[var(--purple-600)]" />
+              Selected Date Range
+            </span>
+            <strong className="text-slate-900 dark:text-white">
+              {pdfFromDate && pdfToDate
+                ? `${formatDateIST(`${pdfFromDate}T00:00:00+05:30`)} – ${formatDateIST(`${pdfToDate}T00:00:00+05:30`)}`
+                : 'Select From & To dates'}
+            </strong>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+            <span className="text-slate-500 block mb-1">Total Visitors Assessed</span>
+            <strong className="text-base text-[var(--purple-700)] dark:text-purple-300">
+              {pdfPreview.loading ? 'Checking…' : pdfPreview.totalVisitors}
+            </strong>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+            <span className="text-slate-500 block mb-1">Expected PDF Pages</span>
+            <strong className="text-base text-slate-900 dark:text-white">
+              {pdfPreview.loading
+                ? 'Calculating…'
+                : `${pdfPreview.expectedPages} ${pdfPreview.expectedPages === 1 ? 'A4 Page' : 'A4 Pages'}`}
+            </strong>
+          </div>
+        </div>
+
+        {pdfPreview.error && <ErrorBanner message={pdfPreview.error} />}
+        {pdfState.error && <ErrorBanner message={pdfState.error} />}
+
+        {!pdfPreview.loading && !pdfPreview.error && pdfPreview.totalVisitors === 0 && (
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs font-medium text-amber-800 dark:text-amber-300">
+            No completed visitor safety assessments were found between{' '}
+            <strong>{formatDateIST(`${pdfFromDate}T00:00:00+05:30`)}</strong> and{' '}
+            <strong>{formatDateIST(`${pdfToDate}T00:00:00+05:30`)}</strong>. Try widening the
+            date range.
+          </div>
+        )}
+
+        {pdfState.blob && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              Detailed A4 PDF generated successfully ({pdfState.pageCount}{' '}
+              {pdfState.pageCount === 1 ? 'page' : 'pages'} — 1 visitor per page). Click{' '}
+              <strong>Download PDF</strong> to save.
+            </span>
+            <span className="font-mono text-[11px] opacity-80">{pdfState.filename}</span>
+          </div>
         )}
       </div>
 

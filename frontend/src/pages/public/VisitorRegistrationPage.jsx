@@ -430,10 +430,10 @@ export function VisitorRegistrationPage() {
             </div>
           ) : alreadyRegisteredInfo ? (
             /* ALREADY REGISTERED WITH ACTIVE VALIDITY */
-            <div className="bg-white dark:bg-slate-900 rounded-[18px] border border-[#F6DFB0] shadow-[var(--shadow-md)] overflow-hidden fade-in-view">
+            <div className="bg-white dark:bg-slate-900 rounded-[18px] border border-[var(--border)] shadow-[var(--shadow-md)] overflow-hidden fade-in-view">
               <div
                 className="text-white p-6 text-center space-y-2"
-                style={{ backgroundColor: 'var(--amber, #B45309)' }}
+                style={{ backgroundColor: 'var(--green, #1D8A5E)' }}
               >
                 <ShieldCheck className="h-12 w-12 mx-auto" />
                 <h2 className="font-head text-xl font-extrabold">Already Registered</h2>

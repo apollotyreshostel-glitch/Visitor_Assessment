@@ -946,3 +946,46 @@ test('15. Concurrent registrations for same active mobile number allow only one 
   const count = await Visitor.countDocuments({ mobileNumber: '9888777666' });
   assert.equal(count, 1);
 });
+
+test('16. Detailed assessment PDF report API filters by assessmentDate, validates date range, and enforces export_reports', async () => {
+  // Invalid range: fromDate > toDate
+  const invalidRes = await request(app)
+    .get('/api/reports/assessments/detailed?fromDate=2026-12-20&toDate=2026-12-10&previewOnly=true')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(invalidRes.status, 400);
+  assert.equal(invalidRes.body.code, 'INVALID_DATE_RANGE');
+
+  // Preview count with wide range covering test assessments
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+    new Date()
+  );
+  const previewRes = await request(app)
+    .get(`/api/reports/assessments/detailed?fromDate=2026-12-01&toDate=${todayIst}&previewOnly=true`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(previewRes.status, 200);
+  assert.ok(previewRes.body.data.totalVisitors >= 2);
+  assert.equal(previewRes.body.data.expectedPages, previewRes.body.data.totalVisitors);
+
+  // Limited user without export_reports cannot fetch full detailed export
+  const forbiddenRes = await request(app)
+    .get(`/api/reports/assessments/detailed?fromDate=2026-12-01&toDate=${todayIst}`)
+    .set('Authorization', `Bearer ${limitedUserToken}`);
+  assert.equal(forbiddenRes.status, 403);
+
+  // Super Admin receives complete detailed records with questions, options, answers & full declaration
+  const fullRes = await request(app)
+    .get(`/api/reports/assessments/detailed?fromDate=2026-12-01&toDate=${todayIst}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(fullRes.status, 200);
+  const records = fullRes.body.data.records;
+  assert.equal(records.length, previewRes.body.data.totalVisitors);
+
+  const concurrentRec = records.find((r) => r.mobileNumber === '9888777666');
+  assert.ok(concurrentRec);
+  assert.ok(concurrentRec.questions.length >= 10);
+  assert.ok(concurrentRec.questions[0].options.length >= 2);
+  assert.ok(concurrentRec.questions[0].selectedAnswers.length >= 1);
+  assert.equal(concurrentRec.safetyDeclaration.status, 'Accepted');
+  assert.ok(concurrentRec.safetyDeclaration.text.length >= 10);
+  assert.ok(concurrentRec.safetyDeclaration.signatureText);
+});

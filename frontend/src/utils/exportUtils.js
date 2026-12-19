@@ -1,7 +1,9 @@
 import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { formatDateTimeIST, formatDateIST } from './formatters';
+import { jsPDF } from 'jspdf';
+import autoTableImport from 'jspdf-autotable';
+import { formatDateTimeIST, formatDateIST } from './formatters.js';
+
+const autoTable = typeof autoTableImport === 'function' ? autoTableImport : autoTableImport?.default;
 
 export function exportVisitorReportsExcel(items, filename = 'apollo-visitor-reports.xlsx') {
   const rows = items.map((v) => ({
@@ -217,4 +219,368 @@ export function exportVisitorAcknowledgementPdf(summary, appTitle = 'Apollo Tyre
   );
 
   doc.save(`apollo-visitor-pass-${summary.visitorId}.pdf`);
+}
+
+async function loadLogoAsDataUrl(primaryUrl) {
+  const candidates = [primaryUrl, '/favicon.png'].filter(Boolean);
+  for (const src of candidates) {
+    if (String(src).startsWith('data:image/')) {
+      return src;
+    }
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || 64;
+            canvas.height = img.naturalHeight || 64;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            resolve(canvas.toDataURL('image/png'));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img.onerror = reject;
+        img.src = src;
+      });
+      if (dataUrl) return dataUrl;
+    } catch {
+      // Fall back to next logo candidate
+    }
+  }
+  return null;
+}
+
+const PDF_DENSITY_PRESETS = [
+  { detailFont: 7.7, qaFont: 7.1, declFont: 7.7, cellPad: 2.8, gap: 8, headerH: 52 },
+  { detailFont: 7.1, qaFont: 6.5, declFont: 7.2, cellPad: 2.2, gap: 6, headerH: 48 },
+  { detailFont: 6.5, qaFont: 5.9, declFont: 6.7, cellPad: 1.6, gap: 4.5, headerH: 46 },
+  { detailFont: 5.9, qaFont: 5.3, declFont: 6.1, cellPad: 1.1, gap: 3.5, headerH: 44 },
+  { detailFont: 5.4, qaFont: 4.8, declFont: 5.6, cellPad: 0.9, gap: 2.5, headerH: 42 }
+];
+
+function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl, preset) {
+  const pageWidth = doc.internal.pageSize.getWidth(); // 595.28 pt
+  const pageHeight = doc.internal.pageSize.getHeight(); // 841.89 pt
+  const marginX = 26;
+  const contentW = pageWidth - marginX * 2; // 543.28 pt
+  const footerTopY = pageHeight - 50; // 791.89 pt (reserved for Section E)
+  const maxBodyBottomY = footerTopY - 8; // 783.89 pt
+
+  const startPages = doc.getNumberOfPages();
+
+  // A. HEADER BAND (Apollo Tyres purple palette)
+  const headerH = preset.headerH;
+  doc.setFillColor(59, 15, 99); // #3B0F63
+  doc.rect(0, 0, pageWidth, headerH, 'F');
+  doc.setFillColor(124, 58, 237); // #7C3AED accent strip
+  doc.rect(0, headerH - 3, pageWidth, 3, 'F');
+
+  const logoSize = headerH - 16;
+  if (logoDataUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(marginX, 7, logoSize, logoSize, 4, 4, 'F');
+    doc.addImage(logoDataUrl, 'PNG', marginX + 2, 9, logoSize - 4, logoSize - 4);
+  }
+
+  const titleX = logoDataUrl ? marginX + logoSize + 10 : marginX;
+  doc.setTextColor(221, 214, 254);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.text('Apollo Tyres Visitor Registration & Safety Assessment', titleX, 18);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('VISITOR SAFETY ASSESSMENT REPORT', titleX, 33);
+
+  // Result pill on top-right
+  const statusText = String(record.assessmentStatus || 'Completed').toUpperCase();
+  const isPass = record.assessmentStatus === 'Passed' || record.assessmentStatus === 'Completed';
+  const isFail = record.assessmentStatus === 'Failed';
+  doc.setFillColor(isPass ? 29 : isFail ? 200 : 180, isPass ? 138 : isFail ? 46 : 110, isPass ? 94 : isFail ? 64 : 15);
+  doc.roundedRect(pageWidth - marginX - 110, 12, 110, 22, 4, 4, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(8);
+  doc.text(statusText, pageWidth - marginX - 55, 26, { align: 'center' });
+
+  let cursorY = headerH + preset.gap;
+
+  // B. VISITOR DETAILS SECTION
+  doc.setTextColor(59, 15, 99);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('1. VISITOR REGISTRATION & ASSESSMENT DETAILS', marginX, cursorY + 7);
+  cursorY += 11;
+
+  const scoreText = `${record.obtainedMarks ?? 0} / ${record.maximumMarks ?? 0} (${record.percentage ?? 0}%)`;
+  autoTable(doc, {
+    startY: cursorY,
+    margin: { left: marginX, right: marginX, bottom: 56 },
+    theme: 'grid',
+    pageBreak: 'avoid',
+    rowPageBreak: 'avoid',
+    styles: {
+      fontSize: preset.detailFont,
+      cellPadding: preset.cellPad,
+      lineColor: [224, 217, 239],
+      lineWidth: 0.5,
+      textColor: [30, 41, 59],
+      overflow: 'linebreak'
+    },
+    columnStyles: {
+      0: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 94 },
+      1: { cellWidth: 177.6 },
+      2: { fontStyle: 'bold', fillColor: [246, 244, 254], textColor: [59, 15, 99], cellWidth: 102 },
+      3: { cellWidth: 169.6 }
+    },
+    body: [
+      ['Visitor ID', record.visitorId || '—', 'Visitor Name', record.visitorName || '—'],
+      ['Company Name', record.companyName || '—', 'Whom to Meet', record.whomToMeet || '—'],
+      ['BU / Area of Visit', record.buArea || '—', 'Mobile Number', record.mobileNumber || '—'],
+      [
+        'Registration Date',
+        formatDateTimeIST(record.registrationTimestamp),
+        'Assessment Date & Time',
+        formatDateTimeIST(record.assessmentDate)
+      ],
+      ['Assessment Score', scoreText, 'Assessment Result', record.assessmentStatus || 'Completed']
+    ]
+  });
+
+  cursorY = doc.lastAutoTable.finalY + preset.gap;
+
+  // C. ASSESSMENT QUESTIONS & ANSWERS SECTION
+  doc.setTextColor(59, 15, 99);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('2. ASSESSMENT QUESTIONS & SUBMITTED ANSWERS', marginX, cursorY + 7);
+  cursorY += 11;
+
+  const qaRows =
+    record.questions && record.questions.length > 0
+      ? record.questions.map((q, idx) => {
+          const optionLines = (q.options || [])
+            .map((opt, oIdx) => `${String.fromCharCode(65 + oIdx)}) ${opt.text}`)
+            .join('   ');
+          const questionCell = optionLines ? `${q.prompt}\nOptions: ${optionLines}` : q.prompt;
+          const visitorAns =
+            q.selectedAnswers && q.selectedAnswers.length > 0
+              ? q.selectedAnswers.join('; ')
+              : 'Not Answered';
+          const correctAns =
+            q.correctAnswers && q.correctAnswers.length > 0
+              ? q.correctAnswers.join('; ')
+              : 'Pending Key';
+          const qStatus =
+            q.isCorrect === true
+              ? 'Correct'
+              : q.isCorrect === false
+              ? 'Incorrect'
+              : 'Recorded';
+
+          return [String(q.questionNumber ?? idx + 1), questionCell, visitorAns, correctAns, qStatus];
+        })
+      : [
+          [
+            '—',
+            'Bulk-imported assessment record (question-level breakdown was not captured for this Excel import).',
+            '—',
+            '—',
+            record.assessmentStatus || 'Completed'
+          ]
+        ];
+
+  autoTable(doc, {
+    startY: cursorY,
+    margin: { left: marginX, right: marginX, bottom: 56 },
+    theme: 'grid',
+    pageBreak: 'avoid',
+    rowPageBreak: 'avoid',
+    head: [['#', 'Question & Available Options', 'Visitor Answer', 'Correct Answer', 'Status']],
+    body: qaRows,
+    headStyles: {
+      fillColor: [59, 15, 99],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: preset.qaFont,
+      cellPadding: preset.cellPad
+    },
+    styles: {
+      fontSize: preset.qaFont,
+      cellPadding: preset.cellPad,
+      lineColor: [224, 217, 239],
+      lineWidth: 0.45,
+      textColor: [30, 41, 59],
+      valign: 'top',
+      overflow: 'linebreak'
+    },
+    alternateRowStyles: {
+      fillColor: [251, 250, 253]
+    },
+    columnStyles: {
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
+      1: { cellWidth: 259.28 },
+      2: { cellWidth: 105 },
+      3: { cellWidth: 105 },
+      4: { halign: 'center', fontStyle: 'bold', cellWidth: 54 }
+    },
+    didParseCell: (hookData) => {
+      if (hookData.section === 'body' && hookData.column.index === 4) {
+        const val = String(hookData.cell.raw || '');
+        if (val === 'Correct') {
+          hookData.cell.styles.textColor = [29, 138, 94];
+          hookData.cell.styles.fillColor = [236, 253, 245];
+        } else if (val === 'Incorrect') {
+          hookData.cell.styles.textColor = [185, 28, 28];
+          hookData.cell.styles.fillColor = [254, 242, 242];
+        }
+      }
+    }
+  });
+
+  cursorY = doc.lastAutoTable.finalY + preset.gap;
+
+  // D. SAFETY DECLARATION SECTION (Full unshortened declaration text)
+  const decl = record.safetyDeclaration || {};
+  const declFullText = String(decl.text || '');
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(preset.declFont);
+  const declTextLines = doc.splitTextToSize(declFullText, contentW - 16);
+  const lineH = preset.declFont * 1.25;
+  const declBoxH = 18 + declTextLines.length * lineH + 32;
+
+  doc.setTextColor(59, 15, 99);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('3. SAFETY DECLARATION & ACKNOWLEDGEMENT', marginX, cursorY + 7);
+  cursorY += 11;
+
+  doc.setFillColor(246, 244, 254);
+  doc.setDrawColor(205, 194, 232);
+  doc.roundedRect(marginX, cursorY, contentW, declBoxH, 4, 4, 'FD');
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(preset.declFont);
+  doc.text(declTextLines, marginX + 8, cursorY + 13);
+
+  const metaY1 = cursorY + 16 + declTextLines.length * lineH + 5;
+  const metaY2 = metaY1 + preset.declFont * 1.45;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(preset.declFont);
+  doc.setTextColor(decl.accepted ? 29 : 185, decl.accepted ? 138 : 28, decl.accepted ? 94 : 28);
+  doc.text(`Declaration Status: ${decl.status || 'Accepted'}`, marginX + 8, metaY1);
+
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Accepted Date & Time: ${formatDateTimeIST(decl.acceptedAt)}`,
+    pageWidth - marginX - 8,
+    metaY1,
+    { align: 'right' }
+  );
+  doc.setTextColor(59, 15, 99);
+  doc.text(
+    `Recorded Visitor Signature / Name: ${decl.signatureText || record.visitorName || '—'}`,
+    marginX + 8,
+    metaY2
+  );
+
+  const finalBodyBottomY = cursorY + declBoxH;
+
+  // E. FOOTER (Fixed at bottom of A4 page for physical filing & verification)
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.6);
+  doc.line(marginX, footerTopY, pageWidth - marginX, footerTopY);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Visitor ID: ${record.visitorId}   |   Assessed: ${formatDateTimeIST(record.assessmentDate)}`,
+    marginX,
+    footerTopY + 12
+  );
+  doc.text(`Page ${pageIdx + 1} of ${totalPages}`, pageWidth - marginX, footerTopY + 12, {
+    align: 'right'
+  });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    'Physical Verification / Filing Sign: ____________________________    Checked By: _______________________    Date: ____________',
+    marginX,
+    footerTopY + 28
+  );
+
+  const addedExtraPages = doc.getNumberOfPages() > startPages;
+  return {
+    fitsOnePage: !addedExtraPages && finalBodyBottomY <= maxBodyBottomY,
+    finalBodyBottomY
+  };
+}
+
+function selectBestDensityPreset(record, pageIdx, totalPages, logoDataUrl) {
+  for (const preset of PDF_DENSITY_PRESETS) {
+    const scratchDoc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    const result = drawVisitorAssessmentPage(
+      scratchDoc,
+      record,
+      pageIdx,
+      totalPages,
+      logoDataUrl,
+      preset
+    );
+    if (result.fitsOnePage) {
+      return preset;
+    }
+  }
+  return PDF_DENSITY_PRESETS[PDF_DENSITY_PRESETS.length - 1];
+}
+
+export async function generateDetailedVisitorAssessmentsPdf({
+  records = [],
+  logoUrl = '',
+  fromDate = '',
+  toDate = ''
+}) {
+  if (!records || records.length === 0) {
+    throw new Error('No completed visitor assessments available for PDF generation.');
+  }
+
+  const resolvedLogo = await loadLogoAsDataUrl(logoUrl);
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const totalPages = records.length;
+
+  records.forEach((record, idx) => {
+    if (idx > 0) {
+      doc.addPage('a4', 'portrait');
+    }
+    const preset = selectBestDensityPreset(record, idx, totalPages, resolvedLogo);
+    drawVisitorAssessmentPage(doc, record, idx, totalPages, resolvedLogo, preset);
+  });
+
+  const blob = doc.output('blob');
+  const filename = `apollo-visitor-safety-assessments-${fromDate}-to-${toDate}.pdf`;
+  return {
+    doc,
+    blob,
+    filename,
+    pageCount: doc.getNumberOfPages()
+  };
+}
+
+export function triggerPdfBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
