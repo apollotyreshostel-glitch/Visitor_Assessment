@@ -986,6 +986,10 @@ test('16. Detailed assessment PDF report API filters by assessmentDate, validate
   assert.ok(concurrentRec.questions[0].options.length >= 2);
   assert.ok(concurrentRec.questions[0].selectedAnswers.length >= 1);
   assert.equal(concurrentRec.safetyDeclaration.status, 'Accepted');
+  assert.ok(Array.isArray(concurrentRec.safetyDeclaration.responses));
+  assert.ok(concurrentRec.safetyDeclaration.responses.length >= 1);
+  assert.ok(concurrentRec.safetyDeclaration.responses[0].statement);
+  assert.ok(['Yes', 'No'].includes(concurrentRec.safetyDeclaration.responses[0].answer));
   assert.ok(concurrentRec.safetyDeclaration.text.length >= 10);
   assert.ok(concurrentRec.safetyDeclaration.signatureText);
 });

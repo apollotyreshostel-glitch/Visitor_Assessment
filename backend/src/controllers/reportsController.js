@@ -342,7 +342,7 @@ export async function getDetailedAssessmentReportData(req, res, next) {
     const [visitors, settings] = await Promise.all([
       Visitor.find({ _id: { $in: visitorIds } })
         .populate('signatureId', 'signatureText signatureDataUrl signedByName signedAt')
-        .populate('healthDeclarationId', 'acknowledged acknowledgedAt')
+        .populate('healthDeclarationId', 'acknowledged acknowledgedAt responses')
         .lean(),
       ApplicationSettings.findOne({ key: 'global' }).lean()
     ]);
@@ -413,6 +413,11 @@ export async function getDetailedAssessmentReportData(req, res, next) {
         questions,
         safetyDeclaration: {
           text: declarationText,
+          responses: (visitor.healthDeclarationId?.responses || []).map((item) => ({
+            declarationId: item.declarationId,
+            statement: item.statement,
+            answer: item.answer
+          })),
           accepted: Boolean(visitor.healthDeclarationId?.acknowledged),
           status: visitor.healthDeclarationId?.acknowledged ? 'Accepted' : 'Not Accepted',
           acceptedAt: visitor.healthDeclarationId?.acknowledgedAt || visitor.registrationTimestamp,

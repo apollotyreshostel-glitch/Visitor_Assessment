@@ -255,11 +255,11 @@ async function loadLogoAsDataUrl(primaryUrl) {
 }
 
 const PDF_DENSITY_PRESETS = [
-  { detailFont: 7.7, qaFont: 7.1, declFont: 7.7, cellPad: 2.8, gap: 8, headerH: 52 },
-  { detailFont: 7.1, qaFont: 6.5, declFont: 7.2, cellPad: 2.2, gap: 6, headerH: 48 },
-  { detailFont: 6.5, qaFont: 5.9, declFont: 6.7, cellPad: 1.6, gap: 4.5, headerH: 46 },
-  { detailFont: 5.9, qaFont: 5.3, declFont: 6.1, cellPad: 1.1, gap: 3.5, headerH: 44 },
-  { detailFont: 5.4, qaFont: 4.8, declFont: 5.6, cellPad: 0.9, gap: 2.5, headerH: 42 }
+  { detailFont: 7.4, qaFont: 6.7, declFont: 6.9, cellPad: 2.3, gap: 6, headerH: 48, sectionTitleGap: 10 },
+  { detailFont: 6.9, qaFont: 6.2, declFont: 6.4, cellPad: 1.8, gap: 5, headerH: 46, sectionTitleGap: 9 },
+  { detailFont: 6.3, qaFont: 5.7, declFont: 5.9, cellPad: 1.4, gap: 4, headerH: 44, sectionTitleGap: 8 },
+  { detailFont: 5.8, qaFont: 5.2, declFont: 5.5, cellPad: 1.0, gap: 3, headerH: 42, sectionTitleGap: 7.5 },
+  { detailFont: 5.2, qaFont: 4.7, declFont: 5.0, cellPad: 0.8, gap: 2.2, headerH: 40, sectionTitleGap: 7 }
 ];
 
 function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl, preset) {
@@ -444,20 +444,75 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
 
   cursorY = doc.lastAutoTable.finalY + preset.gap;
 
-  // D. SAFETY DECLARATION SECTION (Full unshortened declaration text)
+  // D. SAFETY DECLARATION SECTION (7 declaration Q&A + full unshortened acknowledgement text)
   const decl = record.safetyDeclaration || {};
+  const declResponses = Array.isArray(decl.responses) ? decl.responses : [];
   const declFullText = String(decl.text || '');
+
+  doc.setTextColor(59, 15, 99);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.0);
+  doc.text('3. HEALTH & SAFETY DECLARATION RESPONSES & ACKNOWLEDGEMENT', marginX, cursorY + 7);
+  cursorY += preset.sectionTitleGap || 10;
+
+  if (declResponses.length > 0) {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX, bottom: 56 },
+      theme: 'grid',
+      pageBreak: 'avoid',
+      rowPageBreak: 'avoid',
+      head: [['#', 'Safety Declaration Statement', 'Selected Answer']],
+      body: declResponses.map((item, dIdx) => [
+        String(dIdx + 1),
+        item.statement || '—',
+        item.answer || '—'
+      ]),
+      headStyles: {
+        fillColor: [59, 15, 99],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: preset.declFont,
+        cellPadding: preset.cellPad
+      },
+      styles: {
+        fontSize: preset.declFont,
+        cellPadding: preset.cellPad,
+        lineColor: [224, 217, 239],
+        lineWidth: 0.45,
+        textColor: [30, 41, 59],
+        valign: 'middle',
+        overflow: 'linebreak'
+      },
+      alternateRowStyles: {
+        fillColor: [251, 250, 253]
+      },
+      columnStyles: {
+        0: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
+        1: { cellWidth: 451.28 },
+        2: { halign: 'center', fontStyle: 'bold', cellWidth: 72 }
+      },
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body' && hookData.column.index === 2) {
+          const ans = String(hookData.cell.raw || '');
+          if (ans === 'Yes') {
+            hookData.cell.styles.textColor = [29, 138, 94];
+            hookData.cell.styles.fillColor = [236, 253, 245];
+          } else if (ans === 'No') {
+            hookData.cell.styles.textColor = [91, 33, 182];
+            hookData.cell.styles.fillColor = [246, 244, 254];
+          }
+        }
+      }
+    });
+    cursorY = doc.lastAutoTable.finalY + preset.gap;
+  }
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(preset.declFont);
   const declTextLines = doc.splitTextToSize(declFullText, contentW - 16);
   const lineH = preset.declFont * 1.25;
-  const declBoxH = 18 + declTextLines.length * lineH + 32;
-
-  doc.setTextColor(59, 15, 99);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text('3. SAFETY DECLARATION & ACKNOWLEDGEMENT', marginX, cursorY + 7);
-  cursorY += 11;
+  const declBoxH = 14 + declTextLines.length * lineH + 26;
 
   doc.setFillColor(246, 244, 254);
   doc.setDrawColor(205, 194, 232);
@@ -466,10 +521,10 @@ function drawVisitorAssessmentPage(doc, record, pageIdx, totalPages, logoDataUrl
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(preset.declFont);
-  doc.text(declTextLines, marginX + 8, cursorY + 13);
+  doc.text(declTextLines, marginX + 8, cursorY + 11);
 
-  const metaY1 = cursorY + 16 + declTextLines.length * lineH + 5;
-  const metaY2 = metaY1 + preset.declFont * 1.45;
+  const metaY1 = cursorY + 12 + declTextLines.length * lineH + 4;
+  const metaY2 = metaY1 + preset.declFont * 1.35;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(preset.declFont);
   doc.setTextColor(decl.accepted ? 29 : 185, decl.accepted ? 138 : 28, decl.accepted ? 94 : 28);
