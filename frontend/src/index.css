@@ -53,6 +53,13 @@
   --color-app-bg: #fbfafd;
 }
 
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   font-family: var(--font-body);
   background-color: var(--color-app-bg, var(--bg-soft));
@@ -441,5 +448,13 @@ h1, h2, h3, h4 {
   }
   .print-only {
     display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

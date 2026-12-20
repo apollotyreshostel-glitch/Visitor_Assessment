@@ -461,11 +461,37 @@ test('9. Reports, Checking, and Dashboard reflect live MongoDB data', async () =
   assert.equal(dashRes.body.data.summaryCards.assessmentsCompletedOnly, 1);
   assert.equal(dashRes.body.data.summaryCards.assessmentsPassed, 0);
   assert.equal(dashRes.body.data.summaryCards.assessmentsFailed, 0);
+  assert.equal(dashRes.body.data.summaryCards.currentlyInsidePremises, 1);
+  assert.equal(dashRes.body.data.summaryCards.visitorsCheckedOut, 0);
   assert.ok(Array.isArray(dashRes.body.data.charts.dailyRegistration));
   assert.ok(dashRes.body.data.charts.dailyRegistration.length >= 1);
+  assert.ok(Array.isArray(dashRes.body.data.charts.weeklyRegistration));
+  assert.ok(dashRes.body.data.charts.weeklyRegistration.length >= 1);
+  assert.ok(Array.isArray(dashRes.body.data.charts.checkInVsCheckOut));
+  assert.ok(Array.isArray(dashRes.body.data.charts.assessmentCompletionTrend));
+  assert.ok(dashRes.body.data.charts.assessmentCompletionTrend.length >= 1);
   assert.ok(Array.isArray(dashRes.body.data.charts.buWiseStats));
   assert.ok(dashRes.body.data.charts.buWiseStats.length >= 1);
   assert.ok(Array.isArray(dashRes.body.data.charts.assessmentStatusBreakdown));
+  assert.ok(Array.isArray(dashRes.body.data.sections.recentCheckIns));
+  assert.equal(dashRes.body.data.sections.recentCheckIns.length, 1);
+  assert.ok(Array.isArray(dashRes.body.data.sections.recentCheckOuts));
+  assert.ok(Array.isArray(dashRes.body.data.sections.recentSecurityApprovals));
+  assert.ok(dashRes.body.data.sections.recentSecurityApprovals.length >= 1);
+  assert.ok(Array.isArray(dashRes.body.data.alerts));
+
+  // Verify date filtering narrows dashboard statistics properly
+  const emptyDashRes = await request(app)
+    .get('/api/dashboard/summary?startDate=2020-01-01&endDate=2020-01-02')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(emptyDashRes.status, 200);
+  assert.equal(emptyDashRes.body.data.summaryCards.totalVisitors, 0);
+
+  // Verify RBAC enforcement on dashboard endpoint
+  const forbiddenDashRes = await request(app)
+    .get('/api/dashboard/summary')
+    .set('Authorization', `Bearer ${limitedUserToken}`);
+  assert.equal(forbiddenDashRes.status, 403);
 
   // Deactivate created user & verify login blocked
   await request(app)

@@ -11,7 +11,7 @@ export function AdminLayout() {
 
   return (
     <div
-      className="min-h-screen flex transition-colors"
+      className="min-h-screen flex transition-colors overflow-x-hidden max-w-full"
       style={{ backgroundColor: 'var(--color-app-bg, var(--bg-soft, #FBFAFD))' }}
     >
       <Sidebar
