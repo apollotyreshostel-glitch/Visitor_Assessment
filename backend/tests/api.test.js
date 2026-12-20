@@ -457,6 +457,15 @@ test('9. Reports, Checking, and Dashboard reflect live MongoDB data', async () =
   assert.equal(dashRes.body.data.summaryCards.totalVisitors, 1);
   assert.equal(dashRes.body.data.summaryCards.activeVisitors, 1);
   assert.equal(dashRes.body.data.summaryCards.assessmentsCompleted, 1);
+  assert.equal(dashRes.body.data.summaryCards.assessmentsPending, 0);
+  assert.equal(dashRes.body.data.summaryCards.assessmentsCompletedOnly, 1);
+  assert.equal(dashRes.body.data.summaryCards.assessmentsPassed, 0);
+  assert.equal(dashRes.body.data.summaryCards.assessmentsFailed, 0);
+  assert.ok(Array.isArray(dashRes.body.data.charts.dailyRegistration));
+  assert.ok(dashRes.body.data.charts.dailyRegistration.length >= 1);
+  assert.ok(Array.isArray(dashRes.body.data.charts.buWiseStats));
+  assert.ok(dashRes.body.data.charts.buWiseStats.length >= 1);
+  assert.ok(Array.isArray(dashRes.body.data.charts.assessmentStatusBreakdown));
 
   // Deactivate created user & verify login blocked
   await request(app)

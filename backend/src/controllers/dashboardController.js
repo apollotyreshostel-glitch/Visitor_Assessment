@@ -36,9 +36,11 @@ export async function getDashboardSummary(req, res, next) {
       assessmentsCompleted,
       avgScoreAgg,
       monthlyAgg,
+      dailyAgg,
       companyAgg,
       buAgg,
       scoreBucketsAgg,
+      assessmentStatusAgg,
       recentRegistrationsRaw,
       recentlyExpiredRaw,
       latestAssessments,
@@ -86,6 +88,23 @@ export async function getDashboardSummary(req, res, next) {
       ]),
       Visitor.aggregate([
         { $match: visitorMatch },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: '%Y-%m-%d',
+                date: '$registrationTimestamp',
+                timezone: 'Asia/Kolkata'
+              }
+            },
+            count: { $sum: 1 }
+          }
+        },
+        { $sort: { _id: -1 } },
+        { $limit: 14 }
+      ]),
+      Visitor.aggregate([
+        { $match: visitorMatch },
         { $group: { _id: '$companyName', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: 8 }
@@ -94,7 +113,7 @@ export async function getDashboardSummary(req, res, next) {
         { $match: visitorMatch },
         { $group: { _id: '$buArea', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
-        { $limit: 5 }
+        { $limit: 8 }
       ]),
       AssessmentResult.aggregate([
         { $match: assessmentMatch },
@@ -106,6 +125,10 @@ export async function getDashboardSummary(req, res, next) {
             output: { count: { $sum: 1 } }
           }
         }
+      ]),
+      AssessmentResult.aggregate([
+        { $match: assessmentMatch },
+        { $group: { _id: '$assessmentStatus', count: { $sum: 1 } } }
       ]),
       Visitor.find(visitorMatch)
         .sort({ registrationTimestamp: -1 })
@@ -178,6 +201,15 @@ export async function getDashboardSummary(req, res, next) {
       validityStatus: 'Expired'
     }));
 
+    const assessmentStatusMap = new Map(
+      assessmentStatusAgg.map((s) => [String(s._id || ''), s.count])
+    );
+    const passedCount = assessmentStatusMap.get('Passed') || 0;
+    const failedCount = assessmentStatusMap.get('Failed') || 0;
+    const completedStatusCount = assessmentStatusMap.get('Completed') || 0;
+    const pendingAnswerKeyCount = assessmentStatusMap.get('Pending Answer Key') || 0;
+    const unassessedVisitorsCount = Math.max(0, totalVisitors - assessmentsCompleted);
+
     const uniqueCompaniesCount = await Visitor.distinct('companyName', visitorMatch);
     const todaysAssessmentsCount = await AssessmentResult.countDocuments({
       visitorIdRef: { $ne: null },
@@ -193,6 +225,11 @@ export async function getDashboardSummary(req, res, next) {
           activeVisitors,
           expiredVisitors,
           assessmentsCompleted,
+          assessmentsPending: pendingAnswerKeyCount + unassessedVisitorsCount,
+          assessmentsPassed: passedCount,
+          assessmentsFailed: failedCount,
+          assessmentsCompletedOnly: completedStatusCount,
+          pendingAnswerKeyCount,
           averageAssessmentScore
         },
         charts: {
@@ -200,14 +237,28 @@ export async function getDashboardSummary(req, res, next) {
             month: m._id,
             visitors: m.count
           })),
+          dailyRegistration: [...dailyAgg].reverse().map((d) => ({
+            date: d._id,
+            visitors: d.count
+          })),
           activeVsExpired: [
             { name: 'Active', value: activeVisitors },
             { name: 'Expired', value: expiredVisitors }
           ],
           assessmentPerformance,
+          assessmentStatusBreakdown: [
+            { status: 'Passed', count: passedCount },
+            { status: 'Failed', count: failedCount },
+            { status: 'Completed', count: completedStatusCount },
+            { status: 'Pending Answer Key', count: pendingAnswerKeyCount }
+          ],
           companyWiseStats: companyAgg.map((c) => ({
             company: c._id,
             visitors: c.count
+          })),
+          buWiseStats: buAgg.map((b) => ({
+            buArea: b._id,
+            visitors: b.count
           }))
         },
         sections: {

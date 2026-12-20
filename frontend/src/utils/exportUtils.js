@@ -221,7 +221,7 @@ export function exportVisitorAcknowledgementPdf(summary, appTitle = 'Apollo Tyre
   doc.save(`apollo-visitor-pass-${summary.visitorId}.pdf`);
 }
 
-async function loadLogoAsDataUrl(primaryUrl) {
+export async function loadLogoAsDataUrl(primaryUrl) {
   const candidates = [primaryUrl, '/favicon.png'].filter(Boolean);
   for (const src of candidates) {
     if (String(src).startsWith('data:image/')) {

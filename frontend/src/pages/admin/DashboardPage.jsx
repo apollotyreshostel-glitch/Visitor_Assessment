@@ -11,7 +11,8 @@ import {
   Building2,
   MapPin,
   TrendingUp,
-  AlertTriangle
+  AlertTriangle,
+  Download
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,6 +37,7 @@ import { ErrorBanner } from '../../components/common/ErrorBanner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { formatDateTimeIST } from '../../utils/formatters';
+import { exportDashboardPptx } from '../../utils/pptxExport';
 
 export function DashboardPage() {
   const { settings } = useSettings();
@@ -45,6 +47,9 @@ export function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [downloadingPpt, setDownloadingPpt] = useState(false);
+  const [pptSuccess, setPptSuccess] = useState('');
+  const [pptError, setPptError] = useState('');
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -65,6 +70,29 @@ export function DashboardPage() {
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
+
+  const handleDownloadPpt = async () => {
+    if (!data) return;
+    setDownloadingPpt(true);
+    setPptSuccess('');
+    setPptError('');
+    try {
+      const res = await exportDashboardPptx({
+        data,
+        settings,
+        user,
+        startDate,
+        endDate
+      });
+      setPptSuccess(
+        `PowerPoint presentation (${res.slideCount} slides) downloaded: ${res.fileName}`
+      );
+    } catch (err) {
+      setPptError(getApiErrorMessage(err, 'Failed to generate Dashboard PowerPoint (.pptx).'));
+    } finally {
+      setDownloadingPpt(false);
+    }
+  };
 
   const cards = data?.summaryCards;
   const charts = data?.charts;
@@ -176,6 +204,20 @@ export function DashboardPage() {
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </button>
+          <button
+            type="button"
+            disabled={loading || !data || downloadingPpt}
+            onClick={handleDownloadPpt}
+            title="Download Dashboard analytics as a PowerPoint presentation (.pptx)"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--color-secondary, #5B21B6)',
+              color: '#FFFFFF'
+            }}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {downloadingPpt ? 'Generating PPT…' : 'Download PPT'}
+          </button>
         </div>
       </div>
 
@@ -225,6 +267,19 @@ export function DashboardPage() {
         )}
 
       <ErrorBanner message={error} onRetry={fetchDashboard} />
+      {pptError && <ErrorBanner message={pptError} />}
+      {pptSuccess && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-800 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-3">
+          <span>{pptSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setPptSuccess('')}
+            className="text-emerald-700 dark:text-emerald-300 hover:underline font-bold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <LoadingSpinner label="Loading Apollo Tyres dashboard analytics..." />
