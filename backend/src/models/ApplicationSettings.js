@@ -82,6 +82,8 @@ const applicationSettingsSchema = new mongoose.Schema(
       },
       isConfigured: { type: Boolean, default: false }
     },
+    visitAreasInitialized: { type: Boolean, default: false },
+    hostEmployeesInitialized: { type: Boolean, default: false },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
   },
   { timestamps: true }

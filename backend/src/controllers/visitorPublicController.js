@@ -8,6 +8,10 @@ import { AssessmentResult } from '../models/AssessmentResult.js';
 import { HealthDeclaration } from '../models/HealthDeclaration.js';
 import { VisitorSignature } from '../models/VisitorSignature.js';
 import { Visitor } from '../models/Visitor.js';
+import { VisitArea } from '../models/VisitArea.js';
+import { HostEmployee } from '../models/HostEmployee.js';
+import { ensureDefaultVisitAreas } from '../utils/defaultVisitAreas.js';
+import { ensureDefaultHostEmployees } from '../utils/defaultHostEmployees.js';
 import { getNowInKolkata, parseKolkataDateTime } from '../utils/dateTime.js';
 import { AppError, calculateExpiryDate } from '../utils/validity.js';
 import { generateUniqueVisitorId } from '../utils/visitorId.js';
@@ -36,7 +40,7 @@ const indianMobileSchema = z
 const visitorDetailsSchema = z.object({
   visitorName: z.string().trim().min(2, 'Visitor Name is required.'),
   companyName: z.string().trim().min(2, 'Company Name is required.'),
-  whomToMeet: z.string().trim().min(2, 'Whom to Meet is required.'),
+  whomToMeet: z.string().trim().min(1, 'Whom to Meet is required.'),
   buArea: z.string().trim().min(1, 'BU / Area of Visit is required.'),
   visitDateString: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visit date.'),
   visitTimeString: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid visit time.'),
@@ -145,9 +149,12 @@ export const finalRegisterSchema = z.object({
 
 export async function getPublicVisitorInit(_req, res, next) {
   try {
-    const [settings, questionnaire] = await Promise.all([
+    await Promise.all([ensureDefaultVisitAreas(), ensureDefaultHostEmployees()]);
+    const [settings, questionnaire, activeAreas, activeEmployees] = await Promise.all([
       ApplicationSettings.findOne({ key: 'global' }).lean(),
-      Questionnaire.findOne({ key: 'primary_safety_assessment' }).lean()
+      Questionnaire.findOne({ key: 'primary_safety_assessment' }).lean(),
+      VisitArea.find({ isActive: true }).sort({ sortOrder: 1, name: 1 }).lean(),
+      HostEmployee.find({ isActive: true }).sort({ sortOrder: 1, name: 1 }).lean()
     ]);
 
     const serverNow = getNowInKolkata();
@@ -200,7 +207,10 @@ export async function getPublicVisitorInit(_req, res, next) {
         serverNow,
         qrActive,
         validityConfigured,
-        buAreas: settings?.content?.buAreas || [],
+        buAreas: activeAreas.map((a) => a.name),
+        visitAreas: activeAreas.map((a) => ({ id: a._id, name: a.name })),
+        whomToMeetOptions: activeEmployees.map((e) => e.name),
+        hostEmployees: activeEmployees.map((e) => ({ id: e._id, name: e.name })),
         questionnaire: publishedPayload,
         healthDeclarations: activeDeclarations,
         declarationAcknowledgementText:

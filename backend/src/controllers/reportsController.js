@@ -2,6 +2,7 @@ import { Visitor } from '../models/Visitor.js';
 import { AssessmentResult } from '../models/AssessmentResult.js';
 import { HealthDeclaration } from '../models/HealthDeclaration.js';
 import { ApplicationSettings } from '../models/ApplicationSettings.js';
+import { VisitArea } from '../models/VisitArea.js';
 import { computeValidityStatus, AppError } from '../utils/validity.js';
 import { recordAuditLog } from '../utils/audit.js';
 import {
@@ -114,7 +115,7 @@ export async function getVisitorReports(req, res, next) {
     const limitNum = isExport ? 5000 : Math.min(100, Math.max(1, parseInt(limit, 10) || 15));
     const skip = isExport ? 0 : (pageNum - 1) * limitNum;
 
-    const [total, rows, distinctCompanies, distinctBuAreas, settings] = await Promise.all([
+    const [total, rows, distinctCompanies, distinctBuAreas, settings, visitAreas] = await Promise.all([
       Visitor.countDocuments(filter),
       Visitor.find(filter)
         .sort({ [safeSortBy]: safeSortOrder })
@@ -128,7 +129,8 @@ export async function getVisitorReports(req, res, next) {
         .lean(),
       Visitor.distinct('companyName'),
       Visitor.distinct('buArea'),
-      ApplicationSettings.findOne({ key: 'global' }).lean()
+      ApplicationSettings.findOne({ key: 'global' }).lean(),
+      VisitArea.find({}).sort({ sortOrder: 1, name: 1 }).select('name').lean()
     ]);
 
     const items = rows.map((v) => ({
@@ -159,7 +161,12 @@ export async function getVisitorReports(req, res, next) {
     }));
 
     const mergedBuAreas = Array.from(
-      new Set([...(settings?.content?.buAreas || []), ...distinctBuAreas])
+      new Set([
+        ...(visitAreas.length > 0
+          ? visitAreas.map((a) => a.name)
+          : settings?.content?.buAreas || []),
+        ...distinctBuAreas
+      ])
     ).sort();
 
     if (isExport) {

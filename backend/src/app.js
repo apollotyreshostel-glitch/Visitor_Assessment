@@ -19,6 +19,8 @@ import userRoutes from './routes/userRoutes.js';
 import roleRoutes from './routes/roleRoutes.js';
 import permissionRoutes from './routes/permissionRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
+import visitAreaRoutes from './routes/visitAreaRoutes.js';
+import hostEmployeeRoutes from './routes/hostEmployeeRoutes.js';
 
 export function createApp() {
   const app = express();
@@ -136,6 +138,8 @@ export function createApp() {
   app.use('/api/roles', roleRoutes);
   app.use('/api/permissions', permissionRoutes);
   app.use('/api/settings', settingsRoutes);
+  app.use('/api/areas', visitAreaRoutes);
+  app.use('/api/employees', hostEmployeeRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

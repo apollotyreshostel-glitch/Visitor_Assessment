@@ -16,6 +16,7 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ModernLoader } from '../../components/common/ModernLoader';
 import { ErrorBanner } from '../../components/common/ErrorBanner';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { formatDateTimeIST, formatQuestionType } from '../../utils/formatters';
 import { exportVisitorAcknowledgementPdf } from '../../utils/exportUtils';
 
@@ -51,6 +52,8 @@ export function VisitorRegistrationPage() {
   const { settings } = useSettings();
   const [initLoading, setInitLoading] = useState(true);
   const [initData, setInitData] = useState(null);
+  const [activeBuAreas, setActiveBuAreas] = useState([]);
+  const [activeHostEmployees, setActiveHostEmployees] = useState([]);
   const [error, setError] = useState('');
 
   const [step, setStep] = useState(1);
@@ -95,12 +98,32 @@ export function VisitorRegistrationPage() {
     setInitLoading(true);
     setError('');
     try {
-      const res = await apiClient.get('/visitors/public/init');
-      const d = res.data.data;
+      const [initRes, areasRes, employeesRes] = await Promise.all([
+        apiClient.get('/visitors/public/init'),
+        apiClient.get('/areas/public').catch(() => null),
+        apiClient.get('/employees/public').catch(() => null)
+      ]);
+      const d = initRes.data.data;
       setInitData(d);
+
+      const dynamicAreas = Array.isArray(areasRes?.data?.data)
+        ? areasRes.data.data.map((a) => a.name).filter(Boolean)
+        : Array.isArray(d.buAreas)
+        ? d.buAreas
+        : [];
+      setActiveBuAreas(dynamicAreas);
+
+      const dynamicEmployees = Array.isArray(employeesRes?.data?.data)
+        ? employeesRes.data.data.map((emp) => emp.name).filter(Boolean)
+        : Array.isArray(d.whomToMeetOptions)
+        ? d.whomToMeetOptions
+        : [];
+      setActiveHostEmployees(dynamicEmployees);
+
       setVisitorDetails((prev) => ({
         ...prev,
-        buArea: prev.buArea || '',
+        whomToMeet: dynamicEmployees.includes(prev.whomToMeet) ? prev.whomToMeet : '',
+        buArea: dynamicAreas.includes(prev.buArea) ? prev.buArea : '',
         visitDateString: d.serverNow.dateString,
         visitTimeString: d.serverNow.timeString
       }));
@@ -127,12 +150,12 @@ export function VisitorRegistrationPage() {
       setError('Please enter Company Name.');
       return false;
     }
-    if (!visitorDetails.whomToMeet.trim() || visitorDetails.whomToMeet.trim().length < 2) {
-      setError('Please enter Whom to Meet.');
+    if (!visitorDetails.whomToMeet.trim()) {
+      setError('Please select Whom to Meet.');
       return false;
     }
-    if (!visitorDetails.buArea.trim() || visitorDetails.buArea.trim().length < 2) {
-      setError('Please enter BU / Area of Visit.');
+    if (!visitorDetails.buArea.trim()) {
+      setError('Please select BU / Area of Visit.');
       return false;
     }
     const cleanMobile = normalizeIndianMobileInput(visitorDetails.mobileNumber);
@@ -577,34 +600,46 @@ export function VisitorRegistrationPage() {
                     </div>
 
                     <div>
-                      <label className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5">
+                      <label
+                        htmlFor="visitor-whom-to-meet-select"
+                        className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5"
+                      >
                         3. Whom to Meet *
                       </label>
-                      <input
-                        type="text"
-                        required
+                      <SearchableSelect
+                        id="visitor-whom-to-meet-select"
+                        options={activeHostEmployees}
                         value={visitorDetails.whomToMeet}
-                        onChange={(e) =>
-                          setVisitorDetails((v) => ({ ...v, whomToMeet: e.target.value }))
-                        }
-                        placeholder="Apollo Tyres host name"
-                        className={inputClass}
+                        loading={initLoading}
+                        onChange={(selectedEmployee) => {
+                          setVisitorDetails((v) => ({ ...v, whomToMeet: selectedEmployee }));
+                          if (error) setError('');
+                        }}
+                        placeholder="Select Whom to Meet"
+                        searchPlaceholder="Search employee by name..."
+                        emptyMessage="No matching active employees found."
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5">
+                      <label
+                        htmlFor="visitor-bu-area-select"
+                        className="block text-[12.5px] font-semibold text-[var(--gray-700)] dark:text-slate-300 mb-1.5"
+                      >
                         4. BU / Area of Visit *
                       </label>
-                      <input
-                        type="text"
-                        required
+                      <SearchableSelect
+                        id="visitor-bu-area-select"
+                        options={activeBuAreas}
                         value={visitorDetails.buArea}
-                        onChange={(e) =>
-                          setVisitorDetails((v) => ({ ...v, buArea: e.target.value }))
-                        }
-                        placeholder="Enter BU / Area of Visit"
-                        className={inputClass}
+                        loading={initLoading}
+                        onChange={(selectedArea) => {
+                          setVisitorDetails((v) => ({ ...v, buArea: selectedArea }));
+                          if (error) setError('');
+                        }}
+                        placeholder="Select BU / Area of Visit"
+                        searchPlaceholder="Search BU / Area of Visit..."
+                        emptyMessage="No matching active areas found."
                       />
                     </div>
 

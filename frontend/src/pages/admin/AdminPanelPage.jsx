@@ -15,7 +15,9 @@ import {
   EyeOff,
   RotateCcw,
   Upload,
-  UserPlus
+  UserPlus,
+  MapPin,
+  UserCheck
 } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -30,6 +32,8 @@ import { ErrorBanner } from '../../components/common/ErrorBanner';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/common/Modal';
 import { BulkAssessmentUpload } from '../../components/assessment/BulkAssessmentUpload';
+import { VisitAreasManager } from '../../components/admin/VisitAreasManager';
+import { HostEmployeesManager } from '../../components/admin/HostEmployeesManager';
 
 const DEFAULT_APOLLO_APPEARANCE = HOSTEL_DEFAULT_APPEARANCE;
 
@@ -47,6 +51,8 @@ export function AdminPanelPage() {
       ? [
           { key: 'appearance', label: 'Appearance', icon: Palette },
           { key: 'content', label: 'Content & Declarations', icon: FileEdit },
+          { key: 'areas', label: 'BU / Area of Visit', icon: MapPin },
+          { key: 'hosts', label: 'Whom to Meet', icon: UserCheck },
           { key: 'validity', label: 'Visitor Validity', icon: Clock }
         ]
       : []),
@@ -79,7 +85,6 @@ export function AdminPanelPage() {
     healthDeclarations: [],
     declarationAcknowledgementText: ''
   });
-  const [newBuArea, setNewBuArea] = useState('');
   const [validity, setValidity] = useState({
     durationValue: '',
     durationUnit: 'days',
@@ -719,60 +724,25 @@ export function AdminPanelPage() {
                 </div>
               </div>
 
-              {/* Configurable BU / Area options */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Configurable BU / Area of Visit Options
-                </h4>
-                <div className="flex gap-2 max-w-md">
-                  <input
-                    type="text"
-                    placeholder="Add new BU / Area..."
-                    value={newBuArea}
-                    onChange={(e) => setNewBuArea(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newBuArea.trim()) return;
-                      if (!content.buAreas.includes(newBuArea.trim())) {
-                        setContent((c) => ({
-                          ...c,
-                          buAreas: [...c.buAreas, newBuArea.trim()]
-                        }));
-                      }
-                      setNewBuArea('');
-                    }}
-                    className="px-3.5 py-2 rounded-xl font-semibold text-white bg-[#7C3AED]"
-                  >
-                    Add
-                  </button>
+              {/* Managed BU / Area of Visit reference */}
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-purple-50/60 dark:bg-purple-950/20 border border-purple-200/70 dark:border-purple-900/50 p-4">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-[#7C3AED]" />
+                    BU / Area of Visit Management
+                  </h4>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    Add, rename, activate/deactivate, or delete Visitor Registration dropdown areas
+                    in the dedicated BU / Area of Visit tab.
+                  </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {content.buAreas.map((area) => (
-                    <span
-                      key={area}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900 text-[#7C3AED] dark:text-purple-200 font-semibold"
-                    >
-                      {area}
-                      {content.buAreas.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setContent((c) => ({
-                              ...c,
-                              buAreas: c.buAreas.filter((b) => b !== area)
-                            }))
-                          }
-                          className="text-red-500 hover:text-red-700"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('areas')}
+                  className="px-3.5 py-2 rounded-xl font-semibold text-white bg-[#7C3AED] hover:opacity-95 shrink-0"
+                >
+                  Open BU / Area Management
+                </button>
               </div>
 
               {/* Official Health & Safety Declarations */}
@@ -907,6 +877,12 @@ export function AdminPanelPage() {
               </button>
             </form>
           )}
+
+          {/* TAB 2B: BU / AREA OF VISIT MANAGEMENT */}
+          {activeTab === 'areas' && canAppSettings && <VisitAreasManager />}
+
+          {/* TAB 2C: WHOM TO MEET MANAGEMENT */}
+          {activeTab === 'hosts' && canAppSettings && <HostEmployeesManager />}
 
           {/* TAB 3: VISITOR VALIDITY SETTINGS */}
           {activeTab === 'validity' && canAppSettings && (

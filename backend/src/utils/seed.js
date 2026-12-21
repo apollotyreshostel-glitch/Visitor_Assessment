@@ -8,6 +8,8 @@ import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { Questionnaire } from '../models/Questionnaire.js';
 import { connectDB } from '../config/db.js';
 import { importOfficialQuestionnaire } from './importOfficial.js';
+import { ensureDefaultVisitAreas } from './defaultVisitAreas.js';
+import { ensureDefaultHostEmployees } from './defaultHostEmployees.js';
 import mongoose from 'mongoose';
 
 export async function ensureSeedData() {
@@ -94,6 +96,12 @@ export async function ensureSeedData() {
       key: 'global'
     });
   }
+
+  // 5b. Seed the 49 default BU / Areas of Visit if not yet initialized
+  await ensureDefaultVisitAreas();
+
+  // 5c. Seed the default Whom to Meet host employees if not yet initialized
+  await ensureDefaultHostEmployees();
 
   // 6. Ensure primary Questionnaire draft document exists (auto-import official PDF questionnaire in non-test environments)
   const existingQuestionnaire = await Questionnaire.findOne({

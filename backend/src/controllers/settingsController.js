@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { ApplicationSettings } from '../models/ApplicationSettings.js';
 import { Questionnaire } from '../models/Questionnaire.js';
+import { VisitArea } from '../models/VisitArea.js';
+import { ensureDefaultVisitAreas } from '../utils/defaultVisitAreas.js';
 import { recordAuditLog } from '../utils/audit.js';
 
 export const appearanceSchema = z.object({
@@ -27,7 +29,7 @@ export const contentSchema = z.object({
   instructionMessage: z.string().trim().optional().default(''),
   footerText: z.string().trim().optional().default(''),
   announcementBanner: z.string().trim().optional().default(''),
-  buAreas: z.array(z.string().trim().min(1)).min(1, 'At least one BU / Area is required.'),
+  buAreas: z.array(z.string().trim().min(1)).optional(),
   declarationAcknowledgementText: z.string().trim().min(5),
   healthDeclarations: z
     .array(
@@ -57,11 +59,13 @@ async function getOrCreateSettings() {
 
 export async function getPublicSettings(_req, res, next) {
   try {
-    const [settings, questionnaire] = await Promise.all([
+    await ensureDefaultVisitAreas();
+    const [settings, questionnaire, activeAreas] = await Promise.all([
       getOrCreateSettings(),
       Questionnaire.findOne({ key: 'primary_safety_assessment' })
         .select('publishedVersionId publishedVersionNumber')
-        .lean()
+        .lean(),
+      VisitArea.find({ isActive: true }).sort({ sortOrder: 1, name: 1 }).select('name').lean()
     ]);
 
     res.json({
@@ -77,7 +81,7 @@ export async function getPublicSettings(_req, res, next) {
           instructionMessage: settings.content.instructionMessage,
           footerText: settings.content.footerText,
           announcementBanner: settings.content.announcementBanner,
-          buAreas: settings.content.buAreas,
+          buAreas: activeAreas.map((a) => a.name),
           declarationAcknowledgementText: settings.content.declarationAcknowledgementText
         },
         qrActive: settings.qrConfig?.isActive ?? true,
@@ -134,8 +138,11 @@ export async function updateContentSettings(req, res, next) {
       active: item.active
     }));
 
+    const resolvedBuAreas = body.buAreas ?? settings.content?.buAreas ?? [];
+
     settings.content = {
       ...body,
+      buAreas: resolvedBuAreas,
       healthDeclarations: normalizedDeclarations
     };
     settings.updatedBy = req.user._id;
@@ -146,7 +153,7 @@ export async function updateContentSettings(req, res, next) {
       action: 'CONTENT_SETTINGS_UPDATED',
       resource: 'settings',
       details: {
-        buAreasCount: body.buAreas.length,
+        buAreasCount: resolvedBuAreas.length,
         declarationsCount: normalizedDeclarations.length
       }
     });

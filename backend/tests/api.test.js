@@ -919,8 +919,8 @@ test('15. Concurrent registrations for same active mobile number allow only one 
     companyName: 'Test Logistics',
     whomToMeet: 'Host Officer',
     buArea: 'Plant Operations',
-    visitDateString: '2026-12-18',
-    visitTimeString: '12:30',
+    visitDateString: initRes.body.data.serverNow.dateString,
+    visitTimeString: initRes.body.data.serverNow.timeString,
     mobileNumber: '9888777666'
   };
 
@@ -1035,4 +1035,303 @@ test('17. Assessment detail includes detailedReportRecord and DELETE /api/assess
     .get(`/api/assessments/${target.id}`)
     .set('Authorization', `Bearer ${superAdminToken}`);
   assert.equal(afterDetail.status, 404);
+});
+
+test('18. BU / Area of Visit 49 defaults, idempotent seeding, RBAC, CRUD, and historical visitor retention', async () => {
+  const { ensureDefaultVisitAreas } = await import('../src/utils/defaultVisitAreas.js');
+
+  // Re-running seed must NOT duplicate the 49 default areas
+  await ensureDefaultVisitAreas({ force: true });
+  await ensureDefaultVisitAreas({ force: true });
+
+  const publicRes = await request(app).get('/api/areas/public');
+  assert.equal(publicRes.status, 200);
+  assert.equal(publicRes.body.data.length, 49);
+  assert.equal(publicRes.body.data[0].name, 'IT-Department');
+  assert.equal(publicRes.body.data[48].name, 'Project Site Office');
+
+  // /api/visitors/public/init must expose all 49 active areas dynamically
+  const initRes = await request(app).get('/api/visitors/public/init');
+  assert.equal(initRes.status, 200);
+  assert.equal(initRes.body.data.buAreas.length, 49);
+  assert.ok(initRes.body.data.buAreas.includes('Safety Training Center'));
+
+  // Unauthenticated and unauthorized access to admin areas endpoint must fail
+  const unauthRes = await request(app).get('/api/areas');
+  assert.equal(unauthRes.status, 401);
+
+  const forbiddenAreaRes = await request(app)
+    .post('/api/areas')
+    .set('Authorization', `Bearer ${limitedUserToken}`)
+    .send({ name: 'Unauthorized Gate' });
+  assert.equal(forbiddenAreaRes.status, 403);
+
+  // Empty name validation
+  const emptyRes = await request(app)
+    .post('/api/areas')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: '   ' });
+  assert.equal(emptyRes.status, 400);
+
+  // Case-insensitive duplicate rejection on default area
+  const dupDefaultRes = await request(app)
+    .post('/api/areas')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'it-department' });
+  assert.equal(dupDefaultRes.status, 409);
+
+  // Add new custom area
+  const createRes = await request(app)
+    .post('/api/areas')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'Solar Power Plant' });
+  assert.equal(createRes.status, 201);
+  const areaId = createRes.body.data._id;
+
+  // Register a visitor using this newly added area (steps 2 & 5)
+  const pubQuestions = initRes.body.data.questionnaire.questions;
+  const declResponses = (initRes.body.data.healthDeclarations || []).map((d) => ({
+    declarationId: d.id,
+    answer: 'No'
+  }));
+  const visitorDetails = {
+    visitorName: 'Area Retention Visitor',
+    companyName: 'Grid Corp',
+    whomToMeet: 'Plant Head',
+    buArea: 'Solar Power Plant',
+    visitDateString: initRes.body.data.serverNow.dateString,
+    visitTimeString: initRes.body.data.serverNow.timeString,
+    mobileNumber: '9777666555'
+  };
+  const submitAssess = await request(app)
+    .post('/api/visitors/public/assessment/submit')
+    .send({
+      visitorDetails,
+      answers: pubQuestions.map((q) => ({
+        questionId: q.questionId,
+        selectedOptionIds: [q.options[0].optionId]
+      }))
+    });
+  assert.equal(submitAssess.status, 201);
+
+  const registerRes = await request(app)
+    .post('/api/visitors/public/register')
+    .send({
+      visitorDetails,
+      attemptToken: submitAssess.body.data.attemptToken,
+      healthDeclaration: {
+        responses: declResponses,
+        acknowledged: true
+      },
+      signatureText: 'Area Retention Visitor',
+      submissionIdempotencyKey: 'area-retention-test-001'
+    });
+  assert.equal(registerRes.status, 201);
+
+  // Rename custom area
+  const renameRes = await request(app)
+    .put(`/api/areas/${areaId}`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'Solar Annex Gate' });
+  assert.equal(renameRes.status, 200);
+  assert.equal(renameRes.body.data.name, 'Solar Annex Gate');
+
+  // Deactivate area -> hidden from /api/areas/public, visible as Inactive in /api/areas
+  const deactRes = await request(app)
+    .patch(`/api/areas/${areaId}/status`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ isActive: false });
+  assert.equal(deactRes.status, 200);
+
+  const pubAfterDeact = await request(app).get('/api/areas/public');
+  assert.equal(
+    pubAfterDeact.body.data.some((a) => a._id === areaId),
+    false
+  );
+
+  const adminAfterDeact = await request(app)
+    .get('/api/areas')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  const deactivatedItem = adminAfterDeact.body.data.find((a) => a._id === areaId);
+  assert.equal(deactivatedItem?.isActive, false);
+
+  // Reactivate then delete area
+  const reactRes = await request(app)
+    .patch(`/api/areas/${areaId}/status`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ isActive: true });
+  assert.equal(reactRes.status, 200);
+
+  const delAreaRes = await request(app)
+    .delete(`/api/areas/${areaId}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(delAreaRes.status, 200);
+
+  // Previously submitted visitor & historical report MUST still show 'Solar Power Plant'
+  const reportsFilterRes = await request(app)
+    .get('/api/reports/visitors?search=9777666555')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(reportsFilterRes.status, 200);
+  assert.equal(reportsFilterRes.body.data.items[0].buArea, 'Solar Power Plant');
+  assert.ok(reportsFilterRes.body.data.filters.buAreas.includes('Solar Power Plant'));
+
+  const createdVisitorId = reportsFilterRes.body.data.items[0].id;
+  const reportDetailRes = await request(app)
+    .get(`/api/reports/visitors/${createdVisitorId}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(reportDetailRes.status, 200);
+  assert.equal(reportDetailRes.body.data.buArea, 'Solar Power Plant');
+});
+
+test('19. Whom to Meet default employee list, idempotent seeding, RBAC, CRUD, and historical visitor retention', async () => {
+  const { ensureDefaultHostEmployees, DEFAULT_HOST_EMPLOYEES } = await import(
+    '../src/utils/defaultHostEmployees.js'
+  );
+
+  // Re-running seed must NOT insert duplicates
+  await ensureDefaultHostEmployees({ force: true });
+  await ensureDefaultHostEmployees({ force: true });
+
+  const publicRes = await request(app).get('/api/employees/public');
+  assert.equal(publicRes.status, 200);
+  assert.equal(publicRes.body.data.length, DEFAULT_HOST_EMPLOYEES.length);
+  assert.equal(publicRes.body.data[0].name, 'Darsi Prasad');
+  assert.equal(
+    publicRes.body.data[publicRes.body.data.length - 1].name,
+    'Hari Krishnaswamy K V'
+  );
+  assert.ok(publicRes.body.data.some((e) => e.name === 'Kothandan  Rajendiran'));
+  assert.ok(publicRes.body.data.some((e) => e.name === 'Rupesh .'));
+
+  // /api/visitors/public/init exposes active employee names
+  const initRes = await request(app).get('/api/visitors/public/init');
+  assert.equal(initRes.status, 200);
+  assert.equal(initRes.body.data.whomToMeetOptions.length, DEFAULT_HOST_EMPLOYEES.length);
+  assert.ok(initRes.body.data.whomToMeetOptions.includes('Darsi Prasad'));
+
+  // RBAC: unauthenticated 401 and restricted user 403
+  const unauthRes = await request(app).get('/api/employees');
+  assert.equal(unauthRes.status, 401);
+
+  const forbiddenRes = await request(app)
+    .post('/api/employees')
+    .set('Authorization', `Bearer ${limitedUserToken}`)
+    .send({ name: 'Unauthorized Employee' });
+  assert.equal(forbiddenRes.status, 403);
+
+  // Empty name validation (400) & case-insensitive duplicate rejection (409)
+  const emptyRes = await request(app)
+    .post('/api/employees')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: '   ' });
+  assert.equal(emptyRes.status, 400);
+
+  const dupDefaultRes = await request(app)
+    .post('/api/employees')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'darsi prasad' });
+  assert.equal(dupDefaultRes.status, 409);
+
+  // Add new custom employee
+  const createRes = await request(app)
+    .post('/api/employees')
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'Vikramaditya Rao K' });
+  assert.equal(createRes.status, 201);
+  const employeeId = createRes.body.data._id;
+
+  // Register a visitor selecting this employee
+  const pubQuestions = initRes.body.data.questionnaire.questions;
+  const declResponses = (initRes.body.data.healthDeclarations || []).map((d) => ({
+    declarationId: d.id,
+    answer: 'No'
+  }));
+  const visitorDetails = {
+    visitorName: 'Host Retention Visitor',
+    companyName: 'Apollo Partner Co',
+    whomToMeet: 'Vikramaditya Rao K',
+    buArea: 'IT-Department',
+    visitDateString: initRes.body.data.serverNow.dateString,
+    visitTimeString: initRes.body.data.serverNow.timeString,
+    mobileNumber: '9666555444'
+  };
+  const submitAssess = await request(app)
+    .post('/api/visitors/public/assessment/submit')
+    .send({
+      visitorDetails,
+      answers: pubQuestions.map((q) => ({
+        questionId: q.questionId,
+        selectedOptionIds: [q.options[0].optionId]
+      }))
+    });
+  assert.equal(submitAssess.status, 201);
+
+  const registerRes = await request(app)
+    .post('/api/visitors/public/register')
+    .send({
+      visitorDetails,
+      attemptToken: submitAssess.body.data.attemptToken,
+      healthDeclaration: { responses: declResponses, acknowledged: true },
+      signatureText: 'Host Retention Visitor',
+      submissionIdempotencyKey: 'host-retention-test-001'
+    });
+  assert.equal(registerRes.status, 201);
+
+  // Edit employee name
+  const renameRes = await request(app)
+    .put(`/api/employees/${employeeId}`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ name: 'Vikramaditya K.' });
+  assert.equal(renameRes.status, 200);
+  assert.equal(renameRes.body.data.name, 'Vikramaditya K.');
+
+  // Deactivate employee -> hidden from /api/employees/public, present in /api/employees
+  const deactRes = await request(app)
+    .patch(`/api/employees/${employeeId}/status`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ isActive: false });
+  assert.equal(deactRes.status, 200);
+
+  const pubAfterDeact = await request(app).get('/api/employees/public');
+  assert.equal(
+    pubAfterDeact.body.data.some((e) => e._id === employeeId),
+    false
+  );
+
+  const adminAfterDeact = await request(app)
+    .get('/api/employees')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  const deactivatedEmp = adminAfterDeact.body.data.find((e) => e._id === employeeId);
+  assert.equal(deactivatedEmp?.isActive, false);
+
+  // Reactivate then delete employee
+  const reactRes = await request(app)
+    .patch(`/api/employees/${employeeId}/status`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ isActive: true });
+  assert.equal(reactRes.status, 200);
+
+  const delEmpRes = await request(app)
+    .delete(`/api/employees/${employeeId}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(delEmpRes.status, 200);
+
+  const pubAfterDel = await request(app).get('/api/employees/public');
+  assert.equal(
+    pubAfterDel.body.data.some((e) => e._id === employeeId),
+    false
+  );
+
+  // Historical visitor record & reports MUST retain 'Vikramaditya Rao K'
+  const reportsRes = await request(app)
+    .get('/api/reports/visitors?search=9666555444')
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(reportsRes.status, 200);
+  assert.equal(reportsRes.body.data.items[0].whomToMeet, 'Vikramaditya Rao K');
+
+  const detailRes = await request(app)
+    .get(`/api/reports/visitors/${reportsRes.body.data.items[0].id}`)
+    .set('Authorization', `Bearer ${superAdminToken}`);
+  assert.equal(detailRes.status, 200);
+  assert.equal(detailRes.body.data.whomToMeet, 'Vikramaditya Rao K');
 });
